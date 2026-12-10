@@ -18,72 +18,92 @@ import { shuffle } from '../shared/rng.js';
 /** Estimated value of a slot: real value if visible, deck mean if hidden. */
 function slotEst(s, ev) { return s.up ? s.v : ev; }
 
+/** Column slot indexes per rules object (cached: placements() is the hot path of rollouts). */
+const columnCache = new WeakMap();
+function columnsOf(rules) {
+  let cols = columnCache.get(rules);
+  if (!cols) {
+    cols = [];
+    for (let col = 0; col < rules.columns; col++) cols.push(colSlots(rules, col));
+    columnCache.set(rules, cols);
+  }
+  return cols;
+}
+
 /**
  * Enumerate placements of card c on the board, each with an estimated gain
  * (points saved on the expected final score, plus strategic bonuses), best first.
  * opts.hiddenLimit: max value allowed onto a hidden slot.
  * opts.lastTurn: final turn after the opponent closed — accept any positive gain.
+ * Written with plain loops for speed; candidate order is the one of legacy/engine.js
+ * (columns, then visible slots, then hidden slot; stable sort by gain).
  */
 export function placements(rules, ev, board, c, st, opts) {
+  const cols = columnsOf(rules);
   const rows = rules.rows;
   const cands = [];
+  const colHasC = new Array(cols.length).fill(false);
 
-  for (let col = 0; col < rules.columns; col++) {
-    const idx = colSlots(rules, col);
-    const slots = idx.map(i => board[i]);
-    if (slots.some(s => s.gone)) continue;
-    const visEq = idx.filter(i => board[i].up && board[i].v === c);
+  for (let col = 0; col < cols.length; col++) {
+    const idx = cols[col];
+    let anyGone = false, eqCount = 0, firstEq = -1;
+    for (const i of idx) {
+      const s = board[i];
+      if (s.gone) anyGone = true;
+      else if (s.up && s.v === c) { colHasC[col] = true; }
+      if (s.up && s.v === c) { eqCount++; if (firstEq < 0) firstEq = i; }
+    }
+    if (anyGone) continue;
 
     // 1) Completing a column: two visible c + one other slot
-    if (st.colMode !== 'never' && visEq.length === 2) {
-      const third = idx.find(i => !(board[i].up && board[i].v === c));
+    if (st.colMode !== 'never' && eqCount === 2) {
+      let third = -1;
+      for (const i of idx) if (!(board[i].up && board[i].v === c)) { third = i; break; }
       const gain = 2 * c + slotEst(board[third], ev); // whole column disappears
       if (gain > 0) cands.push({ pos: third, gain, kind: 'complete' });
     }
 
     // 2) Chasing: one visible c in the column, build a pair
-    if (st.colMode === 'chase' && visEq.length === 1 && c >= st.chaseMin) {
-      let best = null;
+    if (st.colMode === 'chase' && eqCount === 1 && c >= st.chaseMin) {
+      let bestI = -1, bestVal = 0;
       for (const i of idx) {
-        if (i === visEq[0]) continue;
+        if (i === firstEq) continue;
         const s = board[i];
         if (s.up && s.v === c) continue;
         const val = slotEst(s, ev);
-        if (!best || val > best.val) best = { i, val };
+        if (bestI < 0 || val > bestVal) { bestI = i; bestVal = val; }
       }
-      if (best) cands.push({ pos: best.i, gain: best.val - c + st.chaseBonus, kind: 'chase' });
+      if (bestI >= 0) cands.push({ pos: bestI, gain: bestVal - c + st.chaseBonus, kind: 'chase' });
     }
   }
 
-  // Pair membership (chaseBonus also acts as a penalty for breaking a visible pair)
-  const inPair = new Array(board.length).fill(false);
-  for (let col = 0; col < rules.columns; col++) {
-    const idx = colSlots(rules, col).filter(i => !board[i].gone && board[i].up);
-    for (const i of idx) {
-      if (idx.filter(j => board[j].v === board[i].v).length >= 2) inPair[i] = true;
-    }
-  }
-
-  // 3) Replacing a visible card
+  // 3) Replacing a visible card (chaseBonus also penalizes breaking a visible pair)
+  const pairPenalty = st.colMode !== 'never';
   for (let i = 0; i < board.length; i++) {
     const s = board[i];
     if (s.gone || !s.up) continue;
     let gain = s.v - c;
-    if (st.colMode !== 'never' && inPair[i]) gain -= st.chaseBonus;
+    if (pairPenalty) {
+      const col = cols[Math.floor(i / rows)];
+      for (const j of col) {
+        const t = board[j];
+        if (j !== i && !t.gone && t.up && t.v === s.v) { gain -= st.chaseBonus; break; }
+      }
+    }
     const ok = opts.lastTurn ? gain > 0 : gain >= st.minSwapGain;
     if (ok) cands.push({ pos: i, gain, kind: 'swapVisible' });
   }
 
   // 4) Replacing a hidden card (prefer a column already holding c)
   if (opts.lastTurn ? c < ev : c <= opts.hiddenLimit) {
-    let pos = -1;
-    for (let i = 0; i < board.length && pos < 0; i++) {
+    let pos = -1, firstHidden = -1;
+    for (let i = 0; i < board.length; i++) {
       const s = board[i];
       if (s.gone || s.up) continue;
-      const col = Math.floor(i / rows);
-      if (colSlots(rules, col).some(j => board[j].up && !board[j].gone && board[j].v === c)) pos = i;
+      if (firstHidden < 0) firstHidden = i;
+      if (colHasC[Math.floor(i / rows)]) { pos = i; break; }
     }
-    if (pos < 0) pos = board.findIndex(s => !s.gone && !s.up);
+    if (pos < 0) pos = firstHidden;
     if (pos >= 0) cands.push({ pos, gain: ev - c, kind: 'swapHidden' });
   }
 

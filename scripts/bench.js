@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+/**
+ * AI strength measurement: each AI level plays against the benchmark opponent strategy
+ * (config.yml > ai.benchmark), alternating seats, games split across worker threads.
+ * Monte-Carlo levels use maxWorlds with no time limit (machine-independent results).
+ *
+ * Usage: node scripts/bench.js [levelId ...] [--games N]
+ */
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { loadConfig, ConfigError } from '../src/server/config.js';
+import { makeRng } from '../src/shared/rng.js';
+import { createHeuristicBot } from '../src/ai/heuristic.js';
+import { createAiPlayer } from '../src/ai/levels.js';
+import { playBotGame } from '../src/ai/simulate.js';
+
+// ------------------------------------------------------------------ worker side
+function runChunk({ levelId, games, seed, firstIndex }) {
+  const cfg = loadConfig();
+  const rng = makeRng(seed);
+  const ai = createAiPlayer(cfg, levelId, rng, { thinkMs: Infinity });
+  const oppStrat = cfg.strategies[cfg.ai.benchmark.opponent];
+  const opp = createHeuristicBot(oppStrat, { rng, opponentModel: oppStrat });
+  const res = { wins: 0, draws: 0, losses: 0, aiPoints: 0, oppPoints: 0, rounds: 0 };
+  for (let i = 0; i < games; i++) {
+    const aiSeat = (firstIndex + i) % 2; // alternate who is player 0
+    const bots = aiSeat === 0 ? [ai, opp] : [opp, ai];
+    const r = playBotGame(cfg.rules, bots, rng);
+    if (r.winner === -1) res.draws++;
+    else if (r.winner === aiSeat) res.wins++;
+    else res.losses++;
+    res.aiPoints += r.totals[aiSeat];
+    res.oppPoints += r.totals[1 - aiSeat];
+    res.rounds += r.rounds;
+    parentPort.postMessage({ progress: 1 });
+  }
+  return res;
+}
+
+if (!isMainThread) {
+  try {
+    parentPort.postMessage({ result: runChunk(workerData) });
+  } catch (err) {
+    parentPort.postMessage({ error: err.message });
+  }
+}
+
+// ------------------------------------------------------------------ main side
+function benchLevel(levelId, games, seed, workers) {
+  const file = fileURLToPath(import.meta.url);
+  const n = Math.min(workers, games);
+  const base = Math.floor(games / n);
+  let extra = games % n;
+  let firstIndex = 0;
+  const jobs = [];
+  let done = 0;
+  for (let w = 0; w < n; w++) {
+    const chunk = base + (extra-- > 0 ? 1 : 0);
+    const data = { levelId, games: chunk, seed: seed + w * 7919, firstIndex };
+    firstIndex += chunk;
+    jobs.push(new Promise((resolve, reject) => {
+      const worker = new Worker(file, { workerData: data });
+      worker.on('message', (m) => {
+        if (m.progress) {
+          done++;
+          process.stdout.write(`\r  ${levelId}: ${done}/${games} games`);
+        } else if (m.error) reject(new Error(m.error));
+        else if (m.result) resolve(m.result);
+      });
+      worker.on('error', reject);
+      worker.on('exit', (code) => { if (code !== 0) reject(new Error('worker exited with code ' + code)); });
+    }));
+  }
+  return Promise.all(jobs).then((parts) => parts.reduce((a, b) => {
+    for (const k of Object.keys(a)) a[k] += b[k];
+    return a;
+  }));
+}
+
+const fmtPct = (x) => (100 * x).toFixed(1).replace('.', ',') + ' %';
+
+async function main() {
+  const cfg = loadConfig();
+  const b = cfg.ai.benchmark;
+  const args = process.argv.slice(2);
+  let games = b.games;
+  const gi = args.indexOf('--games');
+  if (gi >= 0) {
+    games = Number(args[gi + 1]);
+    if (!Number.isInteger(games) || games < 1) throw new ConfigError('--games expects a positive integer');
+    args.splice(gi, 2);
+  }
+  const levels = args.length ? args : cfg.ai.levels.map(l => l.id);
+  for (const id of levels) if (!cfg.ai.levels.some(l => l.id === id)) throw new ConfigError('Unknown level: ' + id);
+  const workers = b.workers || availableParallelism();
+
+  console.log(`Opponent: ${b.opponent}, ${games} games per level, seed ${b.seed}, ${workers} workers`);
+  for (const id of levels) {
+    const t0 = Date.now();
+    const r = await benchLevel(id, games, b.seed, workers);
+    const n = r.wins + r.draws + r.losses;
+    const p = r.wins / n;
+    const half = 1.96 * Math.sqrt(p * (1 - p) / n); // normal approximation of the 95 % interval
+    process.stdout.write('\r');
+    console.log(`  ${id.padEnd(10)} wins ${fmtPct(p)} (95 % CI ${fmtPct(Math.max(0, p - half))} - ${fmtPct(Math.min(1, p + half))}), ` +
+      `draws ${fmtPct(r.draws / n)}, avg total ${(r.aiPoints / n).toFixed(1)} vs ${(r.oppPoints / n).toFixed(1)}, ` +
+      `${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    if (id === b.targetLevel) {
+      console.log(`  target: ${fmtPct(b.targetWinRate)} -> ${p >= b.targetWinRate ? 'REACHED' : 'NOT REACHED'}`);
+    }
+  }
+}
+
+if (isMainThread) {
+  main().catch((err) => {
+    console.error(err instanceof ConfigError ? err.message : err);
+    process.exit(1);
+  });
+}

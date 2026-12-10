@@ -8,6 +8,8 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { validateRules, ConfigError } from '../shared/rulesConfig.js';
 import { validateStrategies } from '../ai/strategy.js';
+import { validateAi } from '../ai/levels.js';
+import { validateServer, validatePseudo, validateUi, validateOnline } from './serverConfig.js';
 
 export { ConfigError };
 
@@ -38,8 +40,36 @@ export function loadConfig(file = configPath()) {
     throw new ConfigError(`Invalid YAML in ${file}: ${err.message}`);
   }
   if (!data || typeof data !== 'object') throw new ConfigError(`Empty configuration file: ${file}`);
+  const strategies = validateStrategies(data.strategies);
   return Object.freeze({
     rules: validateRules(data.rules),
-    strategies: validateStrategies(data.strategies)
+    strategies,
+    ai: validateAi(data.ai, strategies),
+    server: validateServer(data.server),
+    pseudo: validatePseudo(data.pseudo),
+    ui: validateUi(data.ui),
+    online: validateOnline(data.online)
   });
+}
+
+/**
+ * Part of the configuration sent to browsers (GET /api/config).
+ * Contains no secret: only rules, AI settings and display settings.
+ */
+export function publicConfig(cfg) {
+  return {
+    rules: cfg.rules,
+    strategies: cfg.strategies,
+    ai: {
+      maxThinkMs: cfg.ai.maxThinkMs,
+      opponentModel: cfg.ai.opponentModel,
+      montecarlo: cfg.ai.montecarlo,
+      levels: cfg.ai.levels,
+      advice: cfg.ai.advice,
+      review: cfg.ai.review
+    },
+    pseudo: cfg.pseudo,
+    ui: cfg.ui,
+    online: { wsPath: cfg.online.wsPath, codeLength: cfg.online.codeLength, reconnectDelaysMs: cfg.online.reconnectDelaysMs }
+  };
 }

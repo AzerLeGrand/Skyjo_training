@@ -1,0 +1,258 @@
+/**
+ * Game screen, shared by solo and online modes. It reads a controller
+ * (view(), act(), nextRound(), canAct(), names) and keeps only local selection state.
+ *
+ * Interaction:
+ *  - setup: tap own hidden cards to reveal them;
+ *  - "choose" step: tap the draw pile to draw, or tap the discard pile then one of your cards;
+ *  - "drawn" step: tap one of your cards to swap the drawn card, or tap the discard pile
+ *    then a hidden card to discard the drawn card and reveal that card.
+ */
+import { h, mount } from '../dom.js';
+import { t } from '../i18n/fr.js';
+import { cardEl, boardEl, colorClass } from '../render.js';
+import { counterData, reviewLines } from '../aids.js';
+
+/**
+ * @param {HTMLElement} root
+ * @param {object} cfg - public configuration.
+ * @param {object} controller
+ * @param {object} nav - { home(), playAgain() }
+ */
+export function createGameView(root, cfg, controller, nav) {
+  let selection = null; // null | 'discard' (take discard) | 'discardDrawn' (throw drawn card)
+  let message = null;   // transient error message
+  let peek = false;     // end of round: overlay hidden to look at the boards
+  let showCounter = false;
+
+  function describeAction(a, view) {
+    if (!a) return '';
+    const sfx = a.player === view.you ? '_you' : '_opp';
+    const board = view.boards[a.player];
+    switch (a.type) {
+      case 'reveal': return t('actReveal' + sfx, { v: board[a.pos].v });
+      case 'takeDiscard': return t('actTakeDiscard' + sfx, { card: a.card, replaced: a.replaced });
+      case 'draw': return t('actDraw' + sfx, { card: a.card });
+      case 'swapDrawn': return t('actSwapDrawn' + sfx, { card: a.card, replaced: a.replaced });
+      case 'discardDrawn': return a.pos === null
+        ? t('actDiscardOnly' + sfx, { card: a.card })
+        : t('actDiscardDrawn' + sfx, { card: a.card, v: board[a.pos].v });
+      case 'stalled': return t('actStalled');
+      default: return '';
+    }
+  }
+
+  function instruction(view) {
+    const me = view.you;
+    if (view.phase === 'setup') {
+      const left = cfg.rules.initialReveals - view.revealsDone[me];
+      return left > 0 ? t('setupYou', { n: left }) : t('setupWait');
+    }
+    if (view.phase !== 'turn') return '';
+    if (view.current !== me || !controller.canAct()) return t('opponentTurn');
+    const top = view.discard[view.discard.length - 1];
+    if (view.step === 'choose') return selection === 'discard' ? t('discardSelected', { v: top }) : t('chooseYou');
+    if (view.step === 'drawn') return selection === 'discardDrawn' ? t('revealAfterDiscard') : t('drawnYou', { v: view.drawn });
+    return '';
+  }
+
+  function act(action) {
+    message = null;
+    try {
+      controller.act(action);
+      selection = null;
+    } catch (err) {
+      message = errorText(err);
+    }
+    render();
+  }
+
+  function tryNext() {
+    message = null;
+    try { controller.nextRound(); } catch (err) { message = errorText(err); }
+    render();
+  }
+
+  function errorText(err) {
+    const key = 'err_' + err.code;
+    const txt = err.code ? t(key) : key;
+    return txt === key ? t('err_generic', { msg: err.message }) : txt;
+  }
+
+  function onMySlot(pos) {
+    const view = controller.view();
+    if (view.phase === 'setup') return act({ type: 'reveal', pos });
+    if (view.step === 'choose' && selection === 'discard') return act({ type: 'takeDiscard', pos });
+    if (view.step === 'drawn') {
+      if (selection === 'discardDrawn') return act({ type: 'discardDrawn', pos });
+      return act({ type: 'swapDrawn', pos });
+    }
+  }
+
+  function onDiscard() {
+    const view = controller.view();
+    if (view.step === 'choose') selection = selection === 'discard' ? null : 'discard';
+    else if (view.step === 'drawn') {
+      const hasHidden = view.boards[view.you].some(s => !s.up && !s.gone);
+      if (!hasHidden) return act({ type: 'discardDrawn', pos: null });
+      selection = selection === 'discardDrawn' ? null : 'discardDrawn';
+    }
+    message = null;
+    render();
+  }
+
+  function onDeck() {
+    selection = null;
+    act({ type: 'draw' });
+  }
+
+  function myTappable(view, pos) {
+    const s = view.boards[view.you][pos];
+    if (s.gone || !controller.canAct()) return false;
+    if (view.phase === 'setup') return !s.up;
+    if (view.step === 'choose') return selection === 'discard';
+    if (view.step === 'drawn') return selection === 'discardDrawn' ? !s.up : true;
+    return false;
+  }
+
+  function scoreBar(view) {
+    const [me, opp] = [view.you, 1 - view.you];
+    return h('header.scorebar',
+      h('button.link', { type: 'button', on: { click: nav.home } }, t('home')),
+      h('span.round', controller.mode === 'online' ? `${t('roundCode', { code: controller.code() })} · ${t('round', { n: view.round })}` : t('round', { n: view.round })),
+      h('span.tot', `${controller.names[0]} ${view.totals[me]} · ${controller.names[1]} ${view.totals[opp]}`));
+  }
+
+  function piles(view) {
+    const myMove = view.phase === 'turn' && view.current === view.you && controller.canAct();
+    const top = view.discard.length ? { v: view.discard[view.discard.length - 1], up: true, gone: false } : null;
+    const deckBtn = cardEl(cfg, view.deckSize > 0 || view.discard.length > 1 ? { v: null, up: false, gone: false } : null, {
+      label: t('deck'),
+      onTap: myMove && view.step === 'choose' ? onDeck : undefined,
+      highlight: myMove && view.step === 'choose' && !selection
+    });
+    const discardBtn = cardEl(cfg, top, {
+      label: t('discard'),
+      onTap: myMove ? onDiscard : undefined,
+      selected: !!selection,
+      highlight: myMove && !selection
+    });
+    const drawn = view.drawn !== null ? cardEl(cfg, { v: view.drawn, up: true, gone: false }, { label: t('drawn'), extra: 'drawn' }) : null;
+    return h('section.piles',
+      h('div.pile', deckBtn, h('small', t('cardsLeft', { n: view.deckSize }))),
+      h('div.pile', discardBtn, h('small', t('discard'))),
+      h('div.pile.drawn-slot', drawn || h('div.card.card-placeholder'), h('small', drawn ? t('drawn') : '')),
+      tools(view));
+  }
+
+  /** Solo training tools: advice button, card counter. */
+  function tools(view) {
+    if (controller.mode !== 'solo' || view.phase !== 'turn') return null;
+    const myMove = view.current === view.you && controller.canAct();
+    return h('div.tools',
+      h('button.tool-advice', { type: 'button', disabled: !myMove, on: { click: () => controller.askAdvice() } }, t('adviceBtn')),
+      h('button.tool-counter', { type: 'button', 'aria-pressed': String(showCounter), on: { click: () => { showCounter = !showCounter; render(); } } }, t('counterBtn')));
+  }
+
+  function advisedPos() {
+    const a = controller.mode === 'solo' ? controller.advice() : null;
+    return a && a.status === 'done' && Number.isInteger(a.action.pos) ? a.action.pos : undefined;
+  }
+
+  function adviceBox() {
+    const a = controller.mode === 'solo' ? controller.advice() : null;
+    if (!a) return null;
+    if (a.status === 'running') return h('p.advice', t('thinking'));
+    if (a.status === 'error') return h('p.error', t('err_generic', { msg: a.error }));
+    return h('p.advice', a.text, h('small', a.margin));
+  }
+
+  function counterPanel(view) {
+    if (controller.mode !== 'solo' || !showCounter || view.phase !== 'turn') return null;
+    let data;
+    try { data = counterData(view); } catch { return null; }
+    const close = () => { showCounter = false; render(); };
+    return h('div.sheet', { role: 'dialog', on: { click: close } },
+      h('div.sheet-panel', h('p.counter-title', t('counterTitle')), h('div.counter',
+        data.map(d => h('div.chip.' + colorClass(cfg, d.v), h('b', d.v), `${d.left}/${d.total}`))),
+      h('p.counter-title', t('tapToClose'))));
+  }
+
+  function reviewSection() {
+    if (controller.mode !== 'solo') return null;
+    const r = controller.review();
+    if (!r) return null;
+    if (r.status === 'running') return h('div.review', h('p.muted', t('reviewRunning', { done: r.done, total: r.total })));
+    if (r.status === 'error') return h('div.review', h('p.error', t('reviewError', { msg: r.error })));
+    const lines = reviewLines(r.result, cfg.ai.review.topMoves);
+    const num = (x) => x.toFixed(1).replace('.', ',');
+    return h('div.review', h('h3', t('reviewTitle')),
+      lines.length ? h('ol', lines.map(l => h('li', l))) : h('p.muted', t('reviewNone')),
+      h('p.muted', t('reviewTotal', { cost: num(r.result.cost), moves: r.result.moves })));
+  }
+
+  function roundOverlay(view) {
+    const last = view.history[view.history.length - 1];
+    if (!last) return null;
+    const me = view.you, opp = 1 - me;
+    const sfx = (p) => (p === me ? '_you' : '_opp');
+    const rows = [
+      h('tr', h('th', ''), h('th', controller.names[0]), h('th', controller.names[1])),
+      h('tr', h('td', t('scoreRaw')), h('td', last.raw[me]), h('td', last.raw[opp])),
+      h('tr', h('td', t('scoreRound')), h('td', last.scores[me]), h('td', last.scores[opp])),
+      h('tr', h('td', t('total')), h('td', last.totals[me]), h('td', last.totals[opp]))
+    ];
+    const notes = [];
+    if (last.closer !== null) notes.push(h('p', t('closerNote' + sfx(last.closer))));
+    if (last.doubled !== null) notes.push(h('p.warn', t('doubledNote' + sfx(last.doubled))));
+    const over = view.phase === 'gameOver';
+    let title = t('roundOver', { n: last.round });
+    let verdict = null;
+    if (over) {
+      title = t('gameOver');
+      verdict = h('p.verdict', view.winner === -1 ? t('draw') : view.winner === me ? t('youWin') : t('youLose'));
+    }
+    const peekBtn = h('button', { type: 'button', on: { click: () => { peek = true; render(); } } }, t('seeBoards'));
+    const actions = over
+      ? [peekBtn, h('button.primary', { type: 'button', on: { click: nav.playAgain } }, t('playAgain')),
+         h('button', { type: 'button', on: { click: nav.home } }, t('home'))]
+      : [peekBtn, h('button.primary', { type: 'button', on: { click: () => { peek = false; tryNext(); } } }, t('nextRound'))];
+    if (controller.waitingReady && controller.waitingReady()) actions[actions.length - (over ? 2 : 1)] = h('button', { type: 'button', disabled: true }, t('waitingReady'));
+    return h('div.overlay', h('div.panel', h('h2', title), verdict, h('table.scores', rows), notes, reviewSection(), h('div.actions', actions)));
+  }
+
+  function render() {
+    const view = controller.view();
+    const me = view.you, opp = 1 - me;
+    if (view.phase !== 'turn') selection = null;
+    let lastTurn = null;
+    if (view.phase === 'turn' && view.closer !== null) lastTurn = view.closer === me ? t('lastTurnOpp') : t('lastTurnYou');
+    const ended = view.phase === 'roundOver' || view.phase === 'gameOver';
+    const online = controller.mode === 'online';
+    mount(root,
+      scoreBar(view),
+      online && !controller.connected() ? h('p.banner', t('offlineBanner')) : null,
+      online && controller.connected() && !controller.opponentConnected() ? h('p.banner', t('oppOfflineBanner')) : null,
+      h('section.player.opp', h('h3', controller.names[1]), boardEl(cfg, view.boards[opp])),
+      piles(view),
+      ended && peek
+        ? h('button.primary.peek', { type: 'button', on: { click: () => { peek = false; render(); } } }, t('seeScores'))
+        : h('p.status', instruction(view)),
+      lastTurn ? h('p.warn', lastTurn) : null,
+      message ? h('p.error', message) : (adviceBox() || h('p.last', describeAction(view.lastAction, view))),
+      h('section.player.me', boardEl(cfg, view.boards[me], {
+        mine: true,
+        onTap: ended ? undefined : onMySlot,
+        isTappable: (pos) => myTappable(view, pos),
+        markPos: advisedPos(),
+        highlightTappable: true
+      }), h('h3', controller.names[0])),
+      counterPanel(view),
+      ended && !peek ? roundOverlay(view) : null);
+  }
+
+  /** Show an error coming from outside an action (e.g. a server answer). */
+  function showError(err) { message = errorText(err); render(); }
+
+  return { render, showError };
+}

@@ -1,0 +1,47 @@
+/** Calls to the server's JSON API. */
+export async function fetchConfig() {
+  const res = await fetch('/api/config', { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+const PENDING_KEY = 'skyjo.pendingStats';
+
+function pending() {
+  try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch { return []; }
+}
+function setPending(list) {
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch { /* storage unavailable */ }
+}
+
+async function post(record) {
+  const res = await fetch('/api/stats', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record)
+  });
+  // 4xx: the record itself is invalid, retrying will not help
+  if (res.status >= 500) throw new Error('HTTP ' + res.status);
+  return res.ok;
+}
+
+/** Send a solo game record; kept locally and retried later if the server is unreachable. */
+export async function sendStats(record) {
+  try { await post(record); } catch { setPending([...pending(), record]); }
+}
+
+/** Retry the records that could not be sent (called at startup). */
+export async function flushPendingStats() {
+  const list = pending();
+  if (!list.length) return;
+  const left = [];
+  for (const r of list) {
+    try { await post(r); } catch { left.push(r); }
+  }
+  setPending(left);
+}
+
+/** Aggregated statistics of a pseudo. */
+export async function fetchStats(pseudo) {
+  const res = await fetch('/api/stats/' + encodeURIComponent(pseudo), { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}

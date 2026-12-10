@@ -1,0 +1,291 @@
+/**
+ * Monte-Carlo AI (flat Monte-Carlo with determinization).
+ *
+ * For a decision, the AI:
+ *   1. lists its candidate actions (equivalent ones merged, see candidates());
+ *   2. repeatedly samples a "world": the unknown cards (both players' hidden cards and
+ *      the draw pile) are drawn at random from the cards not seen yet, i.e. the full deck
+ *      minus every face-up card, the discard pile and the drawn card;
+ *   3. in each world, plays every candidate then finishes the round with heuristic
+ *      bots for both players (the rollout policy) and records the round result;
+ *   4. keeps the candidate with the best average result.
+ * The same worlds are used for every candidate, which makes the comparison fairer.
+ *
+ * The AI only reads a player view (getView): it never sees hidden cards.
+ * Pure module: runs in Node (benchmark) and in a browser Web Worker (solo game).
+ */
+import { applyAction } from '../shared/rules.js';
+import { deckCounts } from '../shared/deck.js';
+import { colSlots, hiddenCount, cloneBoard } from '../shared/board.js';
+import { shuffle } from '../shared/rng.js';
+import { createHeuristicBot } from './heuristic.js';
+
+export const OBJECTIVES = ['scoreDiff', 'gameAware'];
+
+const now = () => globalThis.performance.now();
+
+// ------------------------------------------------------------------ knowledge
+
+/**
+ * Cards not seen yet, as a flat array of values.
+ * Removed columns are not counted on the board: their cards are already in the discard pile.
+ */
+export function unseenPool(view) {
+  const counts = deckCounts(view.rules);
+  const take = (v) => {
+    if (!(v in counts) || counts[v] <= 0) throw new Error('Inconsistent view: too many cards of value ' + v);
+    counts[v]--;
+  };
+  for (const board of view.boards) for (const s of board) if (s.up && !s.gone) take(s.v);
+  for (const v of view.discard) take(v);
+  if (view.drawn !== null) take(view.drawn);
+  const pool = [];
+  for (const [v, n] of Object.entries(counts)) for (let i = 0; i < n; i++) pool.push(Number(v));
+  const unknown = hiddenCount(view.boards[0]) + hiddenCount(view.boards[1]) + view.deckSize;
+  if (pool.length !== unknown) throw new Error(`Inconsistent view: ${pool.length} unseen cards for ${unknown} unknown slots`);
+  return pool;
+}
+
+// ------------------------------------------------------------------ candidates
+
+/**
+ * Slots worth trying for card c: one hidden slot per column (hidden slots of a column
+ * are interchangeable), and visible slots that are worse than c or sit in a column
+ * already holding c (column building).
+ */
+function usefulSlots(rules, board, c) {
+  const out = [];
+  for (let col = 0; col < rules.columns; col++) {
+    const idx = colSlots(rules, col);
+    if (idx.some(i => board[i].gone)) continue;
+    const colHasC = idx.some(i => board[i].up && board[i].v === c);
+    let hiddenTaken = false;
+    for (const i of idx) {
+      const s = board[i];
+      if (!s.up) {
+        if (!hiddenTaken) { out.push(i); hiddenTaken = true; }
+      } else if (s.v > c || (colHasC && s.v !== c)) {
+        out.push(i);
+      }
+    }
+  }
+  return out;
+}
+
+/** One hidden slot per column, for "discard and reveal". */
+function revealSlots(rules, board) {
+  const out = [];
+  for (let col = 0; col < rules.columns; col++) {
+    const i = colSlots(rules, col).find(j => !board[j].gone && !board[j].up);
+    if (i !== undefined) out.push(i);
+  }
+  return out;
+}
+
+/** Candidate actions for the current turn step of the view's player. */
+export function candidates(view) {
+  const rules = view.rules;
+  const board = view.boards[view.you];
+  const out = [];
+  if (view.step === 'choose') {
+    const top = view.discard[view.discard.length - 1];
+    if (top !== undefined) for (const pos of usefulSlots(rules, board, top)) out.push({ type: 'takeDiscard', pos });
+    out.push({ type: 'draw' });
+  } else if (view.step === 'drawn') {
+    const slots = usefulSlots(rules, board, view.drawn);
+    // With one hidden card left, any other move closes the round: also consider putting
+    // the drawn card on any visible card (a sacrifice that keeps the round open).
+    if (view.closer === null && hiddenCount(board) === 1) {
+      for (let i = 0; i < board.length; i++) if (board[i].up && !board[i].gone && !slots.includes(i)) slots.push(i);
+    }
+    for (const pos of slots) out.push({ type: 'swapDrawn', pos });
+    const reveal = revealSlots(rules, board);
+    if (reveal.length === 0) out.push({ type: 'discardDrawn', pos: null });
+    for (const pos of reveal) out.push({ type: 'discardDrawn', pos });
+  } else {
+    throw new Error('candidates: unknown step ' + view.step);
+  }
+  return out;
+}
+
+/** Same action with a hidden slot replaced by its column's representative (first hidden slot). */
+export function canonicalAction(view, action) {
+  if (action.pos === null || action.pos === undefined) return { ...action };
+  const board = view.boards[view.you];
+  const s = board[action.pos];
+  if (!s || s.up || s.gone) return { ...action };
+  const col = Math.floor(action.pos / view.rules.rows);
+  const rep = colSlots(view.rules, col).find(j => !board[j].gone && !board[j].up);
+  return { ...action, pos: rep };
+}
+
+const sameAction = (a, b) => a.type === b.type && (a.pos ?? null) === (b.pos ?? null);
+
+// ------------------------------------------------------------------ worlds
+
+/** Build a full game state from a view, filling unknown cards with a random sample. */
+function buildWorld(view, pool, rng) {
+  const sample = shuffle(pool.slice(), rng);
+  let k = 0;
+  const boards = view.boards.map(b => b.map(s => (s.up || s.gone)
+    ? { v: s.v, up: s.up, gone: s.gone }
+    : { v: sample[k++], up: false, gone: false }));
+  return {
+    rules: view.rules,
+    rng,
+    phase: 'turn',
+    round: view.round,
+    totals: view.totals.slice(),
+    history: [],
+    boards,
+    deck: sample.slice(k),
+    discard: view.discard.slice(),
+    current: view.current,
+    step: view.step,
+    drawn: view.drawn,
+    closer: view.closer,
+    // 2 players: once someone has closed, the player to move has exactly one turn left
+    finalTurnsLeft: view.closer !== null ? 1 : -1,
+    turnsPlayed: 0,
+    starter: view.starter,
+    revealsDone: view.revealsDone.slice(),
+    roundColumns: [0, 0],
+    reshuffles: 0,
+    stalled: false,
+    guardHit: false,
+    lastAction: null,
+    winner: null
+  };
+}
+
+function cloneWorld(w) {
+  return {
+    ...w,
+    totals: w.totals.slice(),
+    history: [],
+    boards: [cloneBoard(w.boards[0]), cloneBoard(w.boards[1])],
+    deck: w.deck.slice(),
+    discard: w.discard.slice(),
+    roundColumns: [0, 0]
+  };
+}
+
+/**
+ * Lightweight view over a sampled world, for the rollout bots. It exposes the raw boards:
+ * acceptable only because the heuristic bots never read the value of a face-down card
+ * and every value here is a sample anyway.
+ */
+function rawView(w, p) {
+  return {
+    rules: w.rules, you: p, phase: w.phase, current: w.current, step: w.step,
+    boards: w.boards, discard: w.discard, drawn: w.drawn, closer: w.closer
+  };
+}
+
+// ------------------------------------------------------------------ AI
+
+/**
+ * Validate Monte-Carlo settings.
+ * @param {object} mc - { objective, gameAwareWeight }
+ */
+export function validateMonteCarlo(mc, path, ConfigError) {
+  if (!mc || typeof mc !== 'object') throw new ConfigError(`Invalid config "${path}": expected an object`);
+  if (!OBJECTIVES.includes(mc.objective)) {
+    throw new ConfigError(`Invalid config "${path}.objective": expected one of ${OBJECTIVES.join(', ')}`);
+  }
+  if (typeof mc.gameAwareWeight !== 'number' || mc.gameAwareWeight < 0) {
+    throw new ConfigError(`Invalid config "${path}.gameAwareWeight": expected a number >= 0`);
+  }
+  return mc;
+}
+
+/**
+ * Create a Monte-Carlo AI.
+ * @param {object} opts
+ * @param {() => number} opts.rng
+ * @param {object} opts.rolloutSelf - heuristic strategy used for the AI in rollouts.
+ * @param {object} opts.rolloutOpponent - heuristic strategy assumed for the opponent.
+ * @param {string} opts.objective - 'scoreDiff' | 'gameAware'.
+ * @param {number} opts.gameAwareWeight - bonus/malus when the round ends the game (gameAware).
+ * @param {number} opts.minWorlds - worlds always simulated, even past the time budget.
+ * @param {number} opts.maxWorlds - upper bound on sampled worlds.
+ * @param {number} opts.thinkMs - time budget per decision (Infinity for reproducible runs).
+ */
+export function createMonteCarloAI(opts) {
+  const { rng, rolloutSelf, rolloutOpponent, objective, gameAwareWeight, minWorlds, maxWorlds, thinkMs } = opts;
+  if (typeof rng !== 'function') throw new TypeError('createMonteCarloAI: rng required');
+  if (!rolloutSelf || !rolloutOpponent) throw new TypeError('createMonteCarloAI: rollout strategies required');
+  if (!OBJECTIVES.includes(objective)) throw new TypeError('createMonteCarloAI: unknown objective');
+  if (!(maxWorlds >= 1) || !(minWorlds >= 1) || !(thinkMs > 0)) throw new TypeError('createMonteCarloAI: invalid budget');
+
+  // Rollout bots indexed by "is it the AI itself"
+  const selfBot = createHeuristicBot(rolloutSelf, { rng, opponentModel: rolloutOpponent });
+  const oppBot = createHeuristicBot(rolloutOpponent, { rng, opponentModel: rolloutSelf });
+  const randomRevealer = createHeuristicBot(rolloutSelf, { rng });
+
+  /** Play one candidate in a world, finish the round, return the value for player me. */
+  function rollout(world, me, action) {
+    applyAction(world, me, action);
+    while (world.phase === 'turn') {
+      const p = world.current;
+      const bot = p === me ? selfBot : oppBot;
+      applyAction(world, p, bot.decide(rawView(world, p)));
+    }
+    const h = world.history[world.history.length - 1];
+    let value = h.scores[1 - me] - h.scores[me];
+    if (objective === 'gameAware' && world.phase === 'gameOver') {
+      value += gameAwareWeight * (world.winner === me ? 1 : world.winner === -1 ? 0 : -1);
+    }
+    return value;
+  }
+
+  /**
+   * Evaluate every candidate of the current decision.
+   * @param {object} view - player view (phase "turn", this player to move).
+   * @param {object} [budget] - optional override { minWorlds, maxWorlds, thinkMs, keepSamples }.
+   *   keepSamples: also return each candidate's value in every world (for paired comparisons).
+   * @param {object[]} [extra] - actions to evaluate even if pruned (e.g. the move a player chose).
+   * @returns {{ candidates: {action: object, mean: number}[], worlds: number, ms: number }}
+   *          candidates sorted best first; mean = average (opponent score - my score).
+   */
+  function analyze(view, budget = {}, extra = []) {
+    if (view.phase !== 'turn' || view.current !== view.you) throw new Error('AI asked to play out of turn');
+    const minW = budget.minWorlds ?? minWorlds;
+    const maxW = budget.maxWorlds ?? maxWorlds;
+    const limit = budget.thinkMs ?? thinkMs;
+    const cands = candidates(view);
+    for (const a of extra) {
+      const c = canonicalAction(view, a);
+      if (!cands.some(x => sameAction(x, c))) cands.push(c);
+    }
+    const t0 = now();
+    if (cands.length === 1) return { candidates: [{ action: cands[0], mean: 0 }], worlds: 0, ms: 0 };
+
+    const pool = unseenPool(view);
+    const sums = new Array(cands.length).fill(0);
+    const samples = budget.keepSamples ? cands.map(() => []) : null;
+    let n = 0;
+    while (n < maxW && (n < minW || now() - t0 < limit)) {
+      const world = buildWorld(view, pool, rng);
+      for (let i = 0; i < cands.length; i++) {
+        const v = rollout(cloneWorld(world), view.you, cands[i]);
+        sums[i] += v;
+        if (samples) samples[i].push(v);
+      }
+      n++;
+    }
+    const ranked = cands.map((action, i) => (samples
+      ? { action, mean: sums[i] / n, samples: samples[i] }
+      : { action, mean: sums[i] / n }));
+    ranked.sort((a, b) => b.mean - a.mean);
+    return { candidates: ranked, worlds: n, ms: now() - t0 };
+  }
+
+  return {
+    analyze,
+    /** Random initial reveals (the choice has no strategic weight at this point). */
+    chooseInitialReveals(view) { return randomRevealer.chooseInitialReveals(view); },
+    /** Best action for the current decision. */
+    decide(view) { return analyze(view).candidates[0].action; }
+  };
+}

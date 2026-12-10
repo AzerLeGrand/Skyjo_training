@@ -1,27 +1,40 @@
 # Skyjo en ligne
 
-Skyjo classique à deux joueurs : entraînement en solo contre une IA, et partie à distance par code de salon.
-Interface en français, code et commentaires en anglais.
+Skyjo classique à deux joueurs, pensé pour le téléphone :
+- **solo** contre l'IA, entièrement dans le navigateur, avec les aides à l'entraînement
+  (conseil, revue de fin de manche, compteur de cartes, statistiques) ;
+- **en ligne** à deux, avec un code de salon court, sans compte. Le serveur garde la partie,
+  vérifie chaque coup et n'envoie jamais une carte cachée à l'adversaire.
 
-## État
+Interface en français, code et commentaires en anglais. Toute la configuration est dans `config.yml`.
 
-- Lot 1 (fait) : moteur de règles partagé (`src/shared/`), bots heuristiques repris d'`engine.js` (`src/ai/heuristic.js`), simulations.
-- À venir : IA Monte-Carlo, serveur et client, mode en ligne, aides, guide VPS.
-
-## Utilisation
+## Démarrage local
 
 ```
-npm install
-cp config.example.yml config.yml     # toute la configuration est dans ce fichier
-npm test                             # règles + non-régression contre legacy/engine.cjs
-node scripts/simulate.js recommandee prudente 20000 [graine]
+npm ci
+cp config.example.yml config.yml
+npm start                 # http://127.0.0.1:3000
+npm test                  # règles, IA, non-régression contre legacy/engine.cjs
+```
+
+Outils :
+
+```
+node scripts/simulate.js recommandee prudente 20000 [graine]   # duel de stratégies heuristiques
+node scripts/bench.js [niveau ...] [--games N]                 # force des niveaux d'IA
 ```
 
 ## Organisation
 
-- `src/shared/` : moteur pur (aucune entrée/sortie), utilisé tel quel par le serveur et le navigateur.
-  `rules.js` contient l'état de partie, la validation des coups et la vue filtrée par joueur.
-- `src/ai/` : stratégies heuristiques et simulations.
-- `src/server/config.js` : lecture et validation de `config.yml`.
-- `legacy/engine.cjs` : moteur d'origine, conservé comme référence. Le test `test/regression.test.js`
-  vérifie qu'à graine égale on obtient exactement les mêmes statistiques.
+- `src/shared/` : moteur de règles pur (aucune entrée/sortie), utilisé tel quel par le serveur et le navigateur.
+- `src/ai/` : stratégies heuristiques (reprises d'`engine.js`), IA Monte-Carlo, niveaux, simulations.
+- `src/server/` : Express (pages, `/api/config`, `/api/stats`, `/health`), WebSocket des salons (`/ws`),
+  statistiques dans un fichier JSON.
+- `src/client/` : HTML, CSS et JavaScript sans framework ni compilation ; l'IA tourne dans un Web Worker.
+- `legacy/engine.cjs` : moteur d'origine, conservé comme référence de non-régression.
+
+## Niveaux d'IA
+
+`ai.levels` dans `config.yml`. `menu: true` affiche le niveau dans le menu solo.
+Les niveaux Monte-Carlo sont masqués pour l'instant : leur force est encore en cours de réglage.
+Le conseil et la revue de fin de manche utilisent le niveau `expert` (réglable dans `ai.advice` et `ai.review`).

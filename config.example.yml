@@ -86,3 +86,107 @@ strategies:
     deny: true
     denyMinGain: 6
     denyMaxCostRatio: 0.5
+
+# ------------------------------------------------------------------ AI
+ai:
+  maxThinkMs: 1000           # hard cap for every level's thinkMs
+  opponentModel: recommandee # strategy a heuristic level assumes for its opponent (denial rule)
+  montecarlo:
+    rolloutSelf: recommandee     # how the AI plays itself when finishing a simulated round
+    rolloutOpponent: recommandee # how it assumes the opponent plays
+    # scoreDiff: maximize (opponent round score - my round score)
+    # gameAware: same, plus gameAwareWeight points when the round ends the game (+ win / - loss)
+    objective: scoreDiff
+    gameAwareWeight: 30
+  # AI levels, easiest first. menu: true shows the level in the solo menu; a hidden level
+  # can still serve the advice and the review.
+  # heuristic: plays a strategy profile. montecarlo: simulates random ends of round,
+  # at least minWorlds and at most maxWorlds sampled worlds, stopping after thinkMs.
+  levels:
+    - id: facile
+      menu: true
+      label: Facile
+      type: heuristic
+      strategy: prudente
+    - id: moyen
+      menu: true
+      label: Moyen (stratégie recommandée)
+      type: heuristic
+      strategy: recommandee
+    - id: difficile
+      menu: false
+      label: Difficile
+      type: montecarlo
+      minWorlds: 20
+      maxWorlds: 150
+      thinkMs: 300
+    - id: expert
+      menu: false
+      label: Expert
+      type: montecarlo
+      minWorlds: 50
+      maxWorlds: 600
+      thinkMs: 900
+  # "What would the AI play here?" (solo only): uses this level's budget
+  advice:
+    level: expert
+  # End-of-round review (solo only): every decision of the round is re-evaluated,
+  # cost = average loss compared with the AI's best choice
+  review:
+    level: expert
+    minWorlds: 30
+    maxWorlds: 300
+    thinkMs: 400           # per decision
+    topMoves: 3            # costliest moves shown
+    # A move counts as a mistake only if it loses at least minCost points on average AND
+    # the loss is larger than zScore standard errors (otherwise it is simulation noise)
+    minCost: 0.5
+    zScore: 2
+  # Strength measurement (scripts/bench.js). Monte-Carlo levels run with maxWorlds
+  # and no time limit, so results do not depend on the machine.
+  benchmark:
+    opponent: recommandee
+    games: 400
+    seed: 2026
+    workers: 0               # parallel processes, 0 = one per CPU
+    targetWinRate: 0.55
+    targetLevel: expert
+
+# ------------------------------------------------------------------ server
+server:
+  host: 127.0.0.1          # nginx forwards public traffic to this address
+  port: 3000
+  trustProxy: true         # true when running behind nginx (client IP from X-Forwarded-For)
+  statsFile: data/stats.json
+  statsMaxGamesPerPlayer: 2000   # oldest games are dropped beyond this
+  maxBodyBytes: 16384      # max size of a request body
+
+# Player name used for statistics (no account, no password)
+pseudo:
+  minLength: 2
+  maxLength: 20
+  pattern: "^[\\p{L}\\p{N} _-]+$"   # letters, digits, space, underscore, dash
+
+# ------------------------------------------------------------------ interface
+ui:
+  aiStepDelayMs: 700       # pause between the AI's two steps (draw, then play), for readability; 0 = none
+  # Card colour by value: first entry whose max is >= the value (CSS classes card-<cls>)
+  cardColors:
+    - { max: -1, cls: neg }
+    - { max: 0, cls: zero }
+    - { max: 4, cls: low }
+    - { max: 8, cls: mid }
+    - { max: 12, cls: high }
+
+# ------------------------------------------------------------------ online play
+online:
+  wsPath: /ws              # WebSocket address (nginx must forward it with the Upgrade headers)
+  codeLength: 4            # room code length
+  codeAlphabet: "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
+  codeAttempts: 50         # tries to find a free code
+  tokenBytes: 18           # size of the random seat token kept by each phone
+  roomExpiryMs: 300000     # a room is deleted 5 min after its last player disconnected
+  maxRooms: 50
+  maxMessageBytes: 4096
+  pingIntervalMs: 25000    # detects phones that went to sleep without closing the connection
+  reconnectDelaysMs: [500, 1000, 2000, 4000, 8000]  # client retry delays, the last one repeats

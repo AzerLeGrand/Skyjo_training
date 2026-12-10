@@ -9,10 +9,14 @@
   },
   "scripts": {
     "test": "node --test",
-    "simulate": "node scripts/simulate.js"
+    "simulate": "node scripts/simulate.js",
+    "bench": "node scripts/bench.js",
+    "start": "node src/server/index.js"
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "express": "^5.3.0",
+    "ws": "^8.23.2",
     "yaml": "^2.9.1"
   }
 }

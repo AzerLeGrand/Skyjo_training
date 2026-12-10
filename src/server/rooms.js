@@ -1,0 +1,136 @@
+/**
+ * Online rooms: a short code, two seats, one authoritative game.
+ * A seat is identified by a random token kept by the phone, which lets a player
+ * come back after a disconnection (phone asleep, network change). No account, no password.
+ * A room is deleted roomExpiryMs after its last player disconnected.
+ */
+import { randomInt, randomBytes } from 'node:crypto';
+import { createGame, applyAction, getView, startNextRound, RuleError } from '../shared/rules.js';
+import { makeRng, randomSeed } from '../shared/rng.js';
+
+/** Error with a stable code sent to the client. */
+export class RoomError extends Error {
+  constructor(code) { super(code); this.name = 'RoomError'; this.code = code; }
+}
+
+/**
+ * @param {object} cfg - validated configuration (rules, online).
+ * @param {object} hooks - { onGameOver(room) } optional callbacks.
+ */
+export function createRoomManager(cfg, hooks = {}) {
+  const online = cfg.online;
+  const rooms = new Map(); // code -> room
+
+  function newCode() {
+    for (let attempt = 0; attempt < online.codeAttempts; attempt++) {
+      let code = '';
+      for (let i = 0; i < online.codeLength; i++) code += online.codeAlphabet[randomInt(online.codeAlphabet.length)];
+      if (!rooms.has(code)) return code;
+    }
+    throw new RoomError('noCodeAvailable');
+  }
+
+  const newToken = () => randomBytes(online.tokenBytes).toString('base64url');
+
+  function scheduleExpiry(room) {
+    clearTimeout(room.expiry);
+    room.expiry = null;
+    if (room.seats.some(s => s && s.conn)) return;
+    room.expiry = setTimeout(() => rooms.delete(room.code), online.roomExpiryMs);
+    room.expiry.unref?.();
+  }
+
+  function startGame(room) {
+    room.game = createGame(cfg.rules, makeRng(randomSeed()));
+    room.ready = [false, false];
+    room.recorded = false;
+  }
+
+  function seatOf(room, token) {
+    const i = room.seats.findIndex(s => s && s.token === token);
+    if (i < 0) throw new RoomError('badToken');
+    return i;
+  }
+
+  function getRoom(code) {
+    const room = rooms.get(String(code || '').toUpperCase());
+    if (!room) throw new RoomError('roomNotFound');
+    return room;
+  }
+
+  return {
+    /** Create a room; the creator takes seat 0. */
+    create(pseudo, conn) {
+      if (rooms.size >= online.maxRooms) throw new RoomError('tooManyRooms');
+      const room = { code: newCode(), seats: [{ pseudo, token: newToken(), conn }, null], game: null, ready: [false, false], expiry: null, recorded: false };
+      rooms.set(room.code, room);
+      return { room, seat: 0, token: room.seats[0].token };
+    },
+
+    /** Join a room as the second player; starts the game. */
+    join(code, pseudo, conn) {
+      const room = getRoom(code);
+      if (room.seats[1]) throw new RoomError('roomFull');
+      room.seats[1] = { pseudo, token: newToken(), conn };
+      startGame(room);
+      scheduleExpiry(room);
+      return { room, seat: 1, token: room.seats[1].token };
+    },
+
+    /** Take back a seat with its token. */
+    resume(code, token, conn) {
+      const room = getRoom(code);
+      const seat = seatOf(room, token);
+      const old = room.seats[seat].conn;
+      room.seats[seat].conn = conn;
+      if (old && old !== conn) old.replaced = true; // previous socket of the same phone
+      scheduleExpiry(room);
+      return { room, seat, token };
+    },
+
+    /** A connection closed: free the seat's socket, maybe schedule the deletion. */
+    disconnect(room, seat, conn) {
+      const s = room.seats[seat];
+      if (s && s.conn === conn) s.conn = null;
+      scheduleExpiry(room);
+    },
+
+    /** Play an action for a seat. Throws RuleError / RoomError. */
+    act(room, seat, action) {
+      if (!room.game) throw new RoomError('waitingOpponent');
+      applyAction(room.game, seat, action);
+      if (room.game.phase === 'gameOver' && !room.recorded) {
+        room.recorded = true;
+        hooks.onGameOver?.(room);
+      }
+    },
+
+    /** Seat ready for the next round (or a rematch after game over). Both ready -> go. */
+    ready(room, seat) {
+      const g = room.game;
+      if (!g || (g.phase !== 'roundOver' && g.phase !== 'gameOver')) throw new RuleError('notRoundOver');
+      room.ready[seat] = true;
+      if (room.ready.every(Boolean)) {
+        if (g.phase === 'gameOver') startGame(room);
+        else { startNextRound(g); room.ready = [false, false]; }
+      }
+    },
+
+    /** Message describing the room, personalized for a seat. */
+    stateFor(room, seat) {
+      return {
+        type: 'state',
+        code: room.code,
+        seat,
+        names: room.seats.map(s => (s ? s.pseudo : null)),
+        connected: room.seats.map(s => !!(s && s.conn)),
+        ready: room.ready.slice(),
+        view: room.game ? getView(room.game, seat) : null
+      };
+    },
+
+    count: () => rooms.size,
+    /** Stop every expiry timer (server shutdown). */
+    close() { for (const r of rooms.values()) clearTimeout(r.expiry); rooms.clear(); }
+  };
+}
