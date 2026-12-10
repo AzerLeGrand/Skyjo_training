@@ -196,6 +196,9 @@ export function validateMonteCarlo(mc, path, ConfigError) {
   if (typeof mc.gameAwareWeight !== 'number' || mc.gameAwareWeight < 0) {
     throw new ConfigError(`Invalid config "${path}.gameAwareWeight": expected a number >= 0`);
   }
+  if (typeof mc.switchZ !== 'number' || mc.switchZ < 0) {
+    throw new ConfigError(`Invalid config "${path}.switchZ": expected a number >= 0`);
+  }
   return mc;
 }
 
@@ -210,9 +213,12 @@ export function validateMonteCarlo(mc, path, ConfigError) {
  * @param {number} opts.minWorlds - worlds always simulated, even past the time budget.
  * @param {number} opts.maxWorlds - upper bound on sampled worlds.
  * @param {number} opts.thinkMs - time budget per decision (Infinity for reproducible runs).
+ * @param {number} opts.switchZ - the AI leaves the rollout policy's own move only when another
+ *   move is better by more than switchZ standard errors (0 = always take the best average).
  */
 export function createMonteCarloAI(opts) {
   const { rng, rolloutSelf, rolloutOpponent, objective, gameAwareWeight, minWorlds, maxWorlds, thinkMs } = opts;
+  const switchZ = opts.switchZ ?? 0;
   if (typeof rng !== 'function') throw new TypeError('createMonteCarloAI: rng required');
   if (!rolloutSelf || !rolloutOpponent) throw new TypeError('createMonteCarloAI: rollout strategies required');
   if (!OBJECTIVES.includes(objective)) throw new TypeError('createMonteCarloAI: unknown objective');
@@ -281,11 +287,38 @@ export function createMonteCarloAI(opts) {
     return { candidates: ranked, worlds: n, ms: now() - t0 };
   }
 
-  return {
+  const api = {
     analyze,
     /** Random initial reveals (the choice has no strategic weight at this point). */
     chooseInitialReveals(view) { return randomRevealer.chooseInitialReveals(view); },
-    /** Best action for the current decision. */
-    decide(view) { return analyze(view).candidates[0].action; }
+    /**
+     * Choice for the current decision, with the analysis behind it. The rollout policy's own
+     * move is the default; the AI switches to the best-scoring move only when the gain is
+     * clearly above the noise (switchZ standard errors).
+     * @returns {{ action: object, candidates: object[], worlds: number, ms: number }}
+     */
+    choose(view, budget = {}) {
+      if (switchZ <= 0) {
+        const res = analyze(view, budget);
+        return { action: res.candidates[0].action, ...res };
+      }
+      const policy = canonicalAction(view, selfBot.decide(view));
+      const res = analyze(view, { ...budget, keepSamples: true }, [policy]);
+      const strip = (r) => ({ ...r, candidates: r.candidates.map(({ action, mean }) => ({ action, mean })) });
+      const best = res.candidates[0];
+      const base = res.candidates.find(c => sameAction(c.action, policy));
+      if (!base || best === base || !best.samples) return { action: best.action, ...strip(res) };
+      const n = best.samples.length;
+      if (n < 2) return { action: base.action, ...strip(res) };
+      let sum = 0, sq = 0;
+      for (let i = 0; i < n; i++) { const d = best.samples[i] - base.samples[i]; sum += d; sq += d * d; }
+      const mean = sum / n;
+      const se = Math.sqrt(Math.max(0, (sq - n * mean * mean) / (n - 1)) / n);
+      return { action: mean > switchZ * se ? best.action : base.action, ...strip(res) };
+    },
+
+    /** Action for the current decision. */
+    decide(view) { return api.choose(view).action; }
   };
+  return api;
 }

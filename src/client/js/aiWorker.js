@@ -22,6 +22,12 @@ self.onmessage = ({ data }) => {
       case 'init': config = data.config; players.clear(); break;
       case 'reveals': result = player(data.levelId).chooseInitialReveals(data.view); break;
       case 'decide': result = player(data.levelId).decide(data.view); break;
+      case 'choose': {
+        const p = player(data.levelId);
+        if (!p.choose) throw new Error('This level cannot give advice');
+        result = p.choose(data.view);
+        break;
+      }
       case 'analyze': {
         const p = player(data.levelId);
         if (!p.analyze) throw new Error('This level cannot analyze');

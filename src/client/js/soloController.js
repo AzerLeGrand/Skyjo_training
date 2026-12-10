@@ -10,7 +10,7 @@ import { createGame, applyAction, getView, startNextRound } from '/shared/rules.
 import { makeRng, randomSeed } from '/shared/rng.js';
 import { store } from './store.js';
 import { t } from './i18n/fr.js';
-import { reviewDecisions, adviceFromAnalysis } from './aids.js';
+import { reviewDecisions, adviceFromChoice } from './aids.js';
 import { roundsFor } from './statsShape.js';
 import { sendStats } from './api.js';
 
@@ -180,8 +180,8 @@ export function createSoloController(cfg, opts) {
       advice = { status: 'running', key };
       opts.onChange();
       try {
-        const res = await opts.analyzer.analyze(cfg.ai.advice.level, view, {}, []);
-        if (advice && advice.key === key) advice = { status: 'done', key, ...adviceFromAnalysis(view, res) };
+        const res = await opts.analyzer.choose(cfg.ai.advice.level, view);
+        if (advice && advice.key === key) advice = { status: 'done', key, ...adviceFromChoice(view, res) };
       } catch (err) {
         if (advice && advice.key === key) advice = { status: 'error', key, error: err.message };
       }

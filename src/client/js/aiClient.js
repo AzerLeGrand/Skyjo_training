@@ -30,6 +30,7 @@ export function createAiClient(config) {
   return {
     reveals: (levelId, view) => call('reveals', { levelId, view }),
     decide: (levelId, view) => call('decide', { levelId, view }),
+    choose: (levelId, view) => call('choose', { levelId, view }),
     analyze: (levelId, view, budget, extra) => call('analyze', { levelId, view, budget, extra }),
     terminate: () => worker.terminate()
   };

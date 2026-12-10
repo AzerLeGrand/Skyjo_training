@@ -27,12 +27,19 @@ export function adviceText(view, a) {
   }
 }
 
-/** Advice from an analysis result: best action, and its margin over the second choice. */
-export function adviceFromAnalysis(view, res) {
-  const [best, second] = res.candidates;
-  const text = t('adviceIntro', { what: adviceText(view, best.action) });
-  const margin = second ? t('adviceMargin', { d: num(best.mean - second.mean) }) : t('adviceOnly');
-  return { action: best.action, text, margin };
+/** Advice from the AI's choice: the move, and its estimated margin over the best other move. */
+export function adviceFromChoice(view, res) {
+  const same = (c) => c.action.type === res.action.type && (c.action.pos ?? null) === (res.action.pos ?? null);
+  const mine = res.candidates.find(same);
+  const others = res.candidates.filter(c => !same(c));
+  const text = t('adviceIntro', { what: adviceText(view, res.action) });
+  let margin;
+  if (!others.length) margin = t('adviceOnly');
+  else {
+    const d = (mine ? mine.mean : 0) - others[0].mean;
+    margin = d > 0 ? t('adviceMargin', { d: num(d) }) : t('adviceClose');
+  }
+  return { action: res.action, text, margin };
 }
 
 /**
