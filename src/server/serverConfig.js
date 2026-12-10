@@ -1,0 +1,73 @@
+/**
+ * Validation of the "server", "pseudo" and "ui" sections of config.yml.
+ */
+import { ConfigError } from '../shared/rulesConfig.js';
+
+const posInt = (v) => Number.isInteger(v) && v >= 1;
+const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
+
+function req(cond, path, expected) {
+  if (!cond) throw new ConfigError(`Invalid config "${path}": expected ${expected}`);
+}
+
+export function validateServer(s, path = 'server') {
+  req(s && typeof s === 'object', path, 'an object');
+  req(typeof s.host === 'string' && s.host.length > 0, `${path}.host`, 'a host name or IP address');
+  req(posInt(s.port) && s.port <= 65535, `${path}.port`, 'a port number (1-65535)');
+  req(typeof s.statsFile === 'string' && s.statsFile.length > 0, `${path}.statsFile`, 'a file path');
+  req(posInt(s.maxBodyBytes), `${path}.maxBodyBytes`, 'an integer >= 1');
+  req(posInt(s.statsMaxGamesPerPlayer), `${path}.statsMaxGamesPerPlayer`, 'an integer >= 1');
+  req(typeof s.trustProxy === 'boolean', `${path}.trustProxy`, 'a boolean');
+  return { ...s };
+}
+
+export function validatePseudo(p, path = 'pseudo') {
+  req(p && typeof p === 'object', path, 'an object');
+  req(posInt(p.minLength), `${path}.minLength`, 'an integer >= 1');
+  req(posInt(p.maxLength) && p.maxLength >= p.minLength, `${path}.maxLength`, 'an integer >= minLength');
+  req(typeof p.pattern === 'string', `${path}.pattern`, 'a regular expression string');
+  try { new RegExp(p.pattern, 'u'); } catch { req(false, `${path}.pattern`, 'a valid regular expression'); }
+  return { ...p };
+}
+
+export function validateUi(u, path = 'ui') {
+  req(u && typeof u === 'object', path, 'an object');
+  req(nonNegInt(u.aiStepDelayMs), `${path}.aiStepDelayMs`, 'an integer >= 0 (milliseconds)');
+  req(Array.isArray(u.cardColors) && u.cardColors.length > 0, `${path}.cardColors`, 'a non-empty list');
+  let prev = -Infinity;
+  u.cardColors.forEach((c, i) => {
+    req(c && typeof c.max === 'number' && c.max > prev, `${path}.cardColors[${i}].max`, 'increasing numbers');
+    req(typeof c.cls === 'string' && /^[a-z0-9-]+$/.test(c.cls), `${path}.cardColors[${i}].cls`, 'a CSS class suffix');
+    prev = c.max;
+  });
+  return JSON.parse(JSON.stringify(u));
+}
+
+export function validateOnline(o, path = 'online') {
+  req(o && typeof o === 'object', path, 'an object');
+  req(typeof o.wsPath === 'string' && o.wsPath.startsWith('/'), `${path}.wsPath`, 'a path starting with /');
+  req(posInt(o.codeLength), `${path}.codeLength`, 'an integer >= 1');
+  req(typeof o.codeAlphabet === 'string' && /^[A-Z0-9]{2,}$/.test(o.codeAlphabet) &&
+    new Set(o.codeAlphabet).size === o.codeAlphabet.length, `${path}.codeAlphabet`,
+    'at least 2 distinct uppercase letters or digits');
+  req(posInt(o.codeAttempts), `${path}.codeAttempts`, 'an integer >= 1');
+  req(posInt(o.tokenBytes) && o.tokenBytes >= 16, `${path}.tokenBytes`, 'an integer >= 16');
+  req(posInt(o.roomExpiryMs), `${path}.roomExpiryMs`, 'an integer >= 1 (milliseconds)');
+  req(posInt(o.maxRooms), `${path}.maxRooms`, 'an integer >= 1');
+  req(posInt(o.maxMessageBytes), `${path}.maxMessageBytes`, 'an integer >= 1');
+  req(posInt(o.pingIntervalMs), `${path}.pingIntervalMs`, 'an integer >= 1 (milliseconds)');
+  req(Array.isArray(o.reconnectDelaysMs) && o.reconnectDelaysMs.length > 0 && o.reconnectDelaysMs.every(posInt),
+    `${path}.reconnectDelaysMs`, 'a non-empty list of positive integers');
+  return { ...o, reconnectDelaysMs: o.reconnectDelaysMs.slice() };
+}
+
+/** Pseudo check shared by the HTTP and WebSocket handlers. */
+export function makePseudoValidator(p) {
+  const re = new RegExp(p.pattern, 'u');
+  return (value) => {
+    if (typeof value !== 'string') return false;
+    const s = value.trim();
+    const len = [...s].length;
+    return len >= p.minLength && len <= p.maxLength && re.test(s);
+  };
+}
