@@ -36,5 +36,13 @@ node scripts/bench.js [niveau ...] [--games N]                 # force des nivea
 ## Niveaux d'IA
 
 `ai.levels` dans `config.yml`. `menu: true` affiche le niveau dans le menu solo.
-Les niveaux Monte-Carlo sont masqués pour l'instant : leur force est encore en cours de réglage.
+Mesure du 10/12/2026 (`scripts/bench.js`, 200 parties par niveau contre la stratégie recommandée, places alternées, graine 2026) :
+
+| Niveau | Victoires | Intervalle de confiance à 95 % |
+|---|---|---|
+| Facile (profil « prudente ») | 10,5 % | 6,3 % à 14,7 % |
+| Moyen (stratégie recommandée) | 48,0 % | 41,1 % à 54,9 % |
+| Difficile (Monte-Carlo, 100 mondes) | 89,0 % | 84,7 % à 93,3 % |
+
+Le niveau Expert reste masqué tant que sa mesure n'est pas faite.
 Le conseil et la revue de fin de manche utilisent le niveau `expert` (réglable dans `ai.advice` et `ai.review`).

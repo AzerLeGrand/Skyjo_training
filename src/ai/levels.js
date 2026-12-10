@@ -112,6 +112,7 @@ export function createAiPlayer(cfg, levelId, rng, override = {}) {
     rolloutOpponent: cfg.strategies[mc.rolloutOpponent],
     objective: mc.objective,
     gameAwareWeight: mc.gameAwareWeight,
+    switchZ: mc.switchZ,
     minWorlds: override.minWorlds ?? lv.minWorlds,
     maxWorlds: override.maxWorlds ?? lv.maxWorlds,
     thinkMs: override.thinkMs ?? lv.thinkMs

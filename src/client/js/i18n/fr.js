@@ -105,6 +105,7 @@ export const fr = {
   adviceIntro: 'L\'IA jouerait : {what}.',
   adviceMargin: 'Avantage estimé sur le 2e meilleur choix : {d} point(s) sur la manche.',
   adviceOnly: 'C\'est le seul choix sensé ici.',
+  adviceClose: 'D\'autres coups se valent presque ici.',
   advTakeDiscard: 'prendre le {card} de la défausse et le poser sur {slot}',
   advDraw: 'piocher',
   advSwapDrawn: 'garder le {card} à la place de {slot}',

@@ -98,6 +98,9 @@ ai:
     # gameAware: same, plus gameAwareWeight points when the round ends the game (+ win / - loss)
     objective: scoreDiff
     gameAwareWeight: 30
+    # The AI keeps the rollout strategy's own move unless another move is better by more
+    # than switchZ standard errors of the simulations (0 = always the best average)
+    switchZ: 1.5
   # AI levels, easiest first. menu: true shows the level in the solo menu; a hidden level
   # can still serve the advice and the review.
   # heuristic: plays a strategy profile. montecarlo: simulates random ends of round,
@@ -114,18 +117,18 @@ ai:
       type: heuristic
       strategy: recommandee
     - id: difficile
-      menu: false
+      menu: true
       label: Difficile
       type: montecarlo
       minWorlds: 20
-      maxWorlds: 150
+      maxWorlds: 100
       thinkMs: 300
     - id: expert
       menu: false
       label: Expert
       type: montecarlo
       minWorlds: 50
-      maxWorlds: 600
+      maxWorlds: 400
       thinkMs: 900
   # "What would the AI play here?" (solo only): uses this level's budget
   advice:
