@@ -1,0 +1,88 @@
+# Skyjo configuration. Copy this file to config.yml and adjust it.
+# Every value is required: the program refuses to start if one is missing or invalid.
+
+# ------------------------------------------------------------------ rules
+rules:
+  # Card value -> number of copies (official classic deck: 150 cards)
+  distribution:
+    "-2": 5
+    "-1": 10
+    "0": 15
+    "1": 10
+    "2": 10
+    "3": 10
+    "4": 10
+    "5": 10
+    "6": 10
+    "7": 10
+    "8": 10
+    "9": 10
+    "10": 10
+    "11": 10
+    "12": 10
+  columns: 4
+  rows: 3
+  initialReveals: 2        # cards each player reveals before the first turn
+  endScore: 100            # the game stops when a player reaches this total
+  # Who starts each round:
+  #   highestSum     - highest sum of the revealed cards (ties: random)
+  #   previousCloser - player who closed the previous round (round 1: highestSum)
+  #   alternate      - the other player than the previous starter (round 1: highestSum)
+  firstPlayer: highestSum
+  # Empty draw pile:
+  #   reshuffleKeepTop - reshuffle the discard pile, keeping its top card
+  #   endRound         - the round ends immediately
+  emptyDrawPile: reshuffleKeepTop
+  columnClear:
+    enabled: true          # 3 identical face-up cards in a column are removed
+    atFinalCount: true     # also when the hidden cards are revealed at the end of the round
+  closerPenalty:
+    enabled: true          # closer's score multiplied if not strictly the lowest
+    factor: 2
+    onlyIfPositive: true
+  guards:                  # safety limits, never reached in normal play
+    maxRounds: 60
+    maxTurnsPerRound: 400
+
+# ------------------------------------------------------------------ heuristic strategies
+# Parameters of the heuristic bots (see src/ai/heuristic.js).
+#   discardMax       take the discard card onto a hidden slot if its value <= this
+#   drawKeepMax      keep a drawn card onto a hidden slot if its value <= this
+#   minSwapGain      replace a visible card only if it saves at least this
+#   colMode          never | complete | chase
+#   chaseMin         chase mode: only build pairs with values >= this
+#   chaseBonus       chase mode: virtual points for building a pair;
+#                    complete/chase modes: penalty for breaking a visible pair
+#   closeMode        always | safe
+#   closeMargin      safe mode: close only if my score + margin <= opponent estimate
+#   maxSacrifice     safe mode: max points accepted to avoid an unsafe close
+#   deny             keep a card instead of discarding it when it would help the opponent
+#   denyMinGain      deny only if the opponent would gain at least this
+#   denyMaxCostRatio deny only if my cost < opponent gain x this ratio
+strategies:
+  prudente:
+    discardMax: 3
+    drawKeepMax: 4
+    minSwapGain: 2
+    colMode: complete
+    chaseMin: 5
+    chaseBonus: 4
+    closeMode: safe
+    closeMargin: 3
+    maxSacrifice: 4
+    deny: false
+    denyMinGain: 6
+    denyMaxCostRatio: 0.5
+  recommandee:
+    discardMax: 1
+    drawKeepMax: 2
+    minSwapGain: 6
+    colMode: complete
+    chaseMin: 5
+    chaseBonus: 1
+    closeMode: safe
+    closeMargin: 20
+    maxSacrifice: 10
+    deny: true
+    denyMinGain: 6
+    denyMaxCostRatio: 0.5
