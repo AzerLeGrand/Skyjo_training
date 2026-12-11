@@ -453,7 +453,7 @@ pm2 list
 pm2 logs skyjo --lines 30
 ```
 
-Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`). Il n'est pas touché par `git pull` : le dossier `data/` est ignoré par git.
+Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`), les parties en ligne en cours dans `data/rooms.json` (valeur de `online.roomsFile`). Ces fichiers ne sont pas touchés par `git pull` : le dossier `data/` est ignoré par git.
 
 Pour en faire une sauvegarde sur ton PC, tape cette commande sur ton PC (pas sur le VPS). L'utilisateur `skyjo` n'a pas de mot de passe, on passe donc par `root` :
 

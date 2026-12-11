@@ -52,7 +52,10 @@ export function validateOnline(o, path = 'online') {
     'at least 2 distinct uppercase letters or digits');
   req(posInt(o.codeAttempts), `${path}.codeAttempts`, 'an integer >= 1');
   req(posInt(o.tokenBytes) && o.tokenBytes >= 16, `${path}.tokenBytes`, 'an integer >= 16');
-  req(posInt(o.roomExpiryMs), `${path}.roomExpiryMs`, 'an integer >= 1 (milliseconds)');
+  // setTimeout cannot wait longer than 2^31 - 1 ms (about 24.8 days)
+  req(posInt(o.roomExpiryMs) && o.roomExpiryMs <= 2147483647, `${path}.roomExpiryMs`,
+    'an integer between 1 and 2147483647 (milliseconds, about 24 days at most)');
+  req(typeof o.roomsFile === 'string' && o.roomsFile.length > 0, `${path}.roomsFile`, 'a file path');
   req(posInt(o.maxRooms), `${path}.maxRooms`, 'an integer >= 1');
   req(posInt(o.maxMessageBytes), `${path}.maxMessageBytes`, 'an integer >= 1');
   req(posInt(o.pingIntervalMs), `${path}.pingIntervalMs`, 'an integer >= 1 (milliseconds)');
