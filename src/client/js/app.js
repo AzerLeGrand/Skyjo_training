@@ -4,7 +4,9 @@
  */
 import { h, mount } from './dom.js';
 import { t } from './i18n/fr.js';
-import { fetchConfig, flushPendingStats, fetchStats } from './api.js';
+import { fetchConfig, flushPendingStats, fetchStats, fetchProfile, saveProfile } from './api.js';
+import { normalize, avatarEl, applyBack, colorOf } from './profile.js';
+import { cardEl } from './render.js';
 import { store } from './store.js';
 import { createAiClient } from './aiClient.js';
 import { createSoloController } from './soloController.js';
@@ -12,6 +14,7 @@ import { createGameView } from './views/gameView.js';
 import { createOnlineController } from './onlineController.js';
 import { isInstalled, pushStatus, enablePush } from './push.js';
 import { initSounds } from './sounds.js';
+import { announceAchievements, achievementsScreen } from './achievements.js';
 
 const root = document.getElementById('app');
 let cfg = null;
@@ -69,6 +72,7 @@ function showHome() {
       return;
     }
     store.setPseudo(p);
+    refreshProfile(p);
     fn();
   };
   const resumeLevel = saved && cfg.ai.levels.some(l => l.id === saved.levelId);
@@ -83,6 +87,8 @@ function showHome() {
       seat ? h('button.link', { type: 'button', on: { click: () => { store.setOnlineSeat(null); showHome(); } } }, t('forgetOnline')) : null,
       h('button', { type: 'button', on: { click: withPseudo(showLobby) } }, t('playOnline')),
       h('button', { type: 'button', on: { click: withPseudo(showStats) } }, t('statsBtn')),
+      cfg.achievements.enabled ? h('button', { type: 'button', on: { click: withPseudo(showAchievements) } }, t('achBtn')) : null,
+      cfg.profile.enabled ? h('button', { type: 'button', on: { click: withPseudo(showProfile) } }, t('profileBtn')) : null,
       isInstalled() ? pushBlock(showHome) : h('p.muted.small', t('installHint'))));
 }
 
@@ -132,7 +138,11 @@ function startOnline(opts) {
         h('button', { type: 'button', on: { click: () => { controller.leave(); showHome(); } } }, t('cancel'))));
       return;
     }
-    if (!view) view = createGameView(root, cfg, controller, { home: showHome, playAgain: () => controller.nextRound() });
+    if (!view) view = createGameView(root, cfg, controller, {
+      home: showHome,
+      playAgain: () => controller.nextRound(),
+      leave: () => { controller.leave(); showHome(); }
+    });
     view.render();
   };
   const controller = createOnlineController(cfg, {
@@ -165,6 +175,86 @@ function startSolo(levelId, saved) {
     playAgain: () => startSolo(levelId, null)
   });
   controller.start();
+}
+
+/** Copy the server's profile of a pseudo on this phone (used by solo games, other devices). */
+function refreshProfile(pseudo) {
+  if (!cfg.profile.enabled) return;
+  fetchProfile(pseudo)
+    .then((p) => store.setProfile(pseudo, normalize(cfg, p)))
+    .catch((err) => console.warn('Profile not loaded:', err));
+}
+
+/** Customization screen: avatar, colour, card back, with a live preview. */
+function showProfile() {
+  stopCurrent();
+  const pseudo = store.getPseudo();
+  let draft = normalize(cfg, store.getProfile(pseudo));
+  let edited = false;
+  let note = null; // { cls, text } after saving
+  let screen = null; // section shown; detached once the player left this screen
+  const P = cfg.profile;
+
+  const choose = (key, value) => { draft = { ...draft, [key]: value }; edited = true; note = null; render(); };
+  const pressed = (key, value) => String(draft[key] === value);
+
+  function preview() {
+    const name = h('span.name', pseudo);
+    name.style.color = colorOf(cfg, draft);
+    const cards = h('div.board.theirs', { style: '--cols: 3' },
+      [0, 1, 2].map(() => cardEl(cfg, { v: null, up: false, gone: false })));
+    return applyBack(h('div.profile-preview', avatarEl(cfg, pseudo, draft), name, cards), cfg, draft);
+  }
+
+  async function save() {
+    store.setProfile(pseudo, draft); // kept on this phone in any case
+    try {
+      draft = normalize(cfg, await saveProfile(pseudo, draft));
+      store.setProfile(pseudo, draft);
+      note = { cls: 'p.muted', text: t('profileSaved') };
+      edited = false;
+    } catch (err) {
+      console.warn('Profile not saved on the server:', err);
+      note = { cls: 'p.error', text: t('profileSaveError') };
+    }
+    render();
+  }
+
+  function render() {
+    if (screen && !screen.isConnected) return; // another screen was opened meanwhile
+    const initial = ([...pseudo.trim()][0] || '?').toLocaleUpperCase('fr');
+    const avatarBtn = (a) => h('button' + (a ? '' : '.initial'), {
+      type: 'button', 'aria-pressed': pressed('avatar', a), 'aria-label': a ? t('profileAvatarLabel', { a }) : t('profileInitial'),
+      on: { click: () => choose('avatar', a) }
+    }, a || initial);
+    const colorBtn = (c) => {
+      const b = h('button', { type: 'button', 'aria-pressed': pressed('color', c.id), 'aria-label': c.label, title: c.label,
+        on: { click: () => choose('color', c.id) } });
+      b.style.background = c.value;
+      return b;
+    };
+    const backBtn = (b) => applyBack(h('button', { type: 'button', 'aria-pressed': pressed('back', b.id),
+      on: { click: () => choose('back', b.id) } }, cardEl(cfg, { v: null, up: false, gone: false }), b.label), cfg, { ...draft, back: b.id });
+    screen = h('section.home.profile',
+      h('h1', t('profileTitle')),
+      preview(),
+      h('h2.pick-title', t('profileAvatar')),
+      h('div.pick-grid', avatarBtn(''), P.avatars.map(avatarBtn)),
+      h('h2.pick-title', t('profileColor')),
+      h('div.pick-grid.pick-colors', P.colors.map(colorBtn)),
+      h('h2.pick-title', t('profileBack')),
+      h('div.pick-backs', P.cardBacks.map(backBtn)),
+      note ? h(note.cls, note.text) : null,
+      h('button.primary', { type: 'button', on: { click: save } }, t('profileSave')),
+      h('button.link', { type: 'button', on: { click: showHome } }, t('back')));
+    mount(root, screen);
+  }
+
+  render();
+  // The server's copy wins if nothing was changed yet (profile chosen on another phone)
+  fetchProfile(pseudo)
+    .then((p) => { if (!edited) { draft = normalize(cfg, p); store.setProfile(pseudo, draft); render(); } })
+    .catch((err) => console.warn('Profile not loaded:', err));
 }
 
 async function showStats() {
@@ -204,6 +294,13 @@ async function showStats() {
     h('button.link', { type: 'button', on: { click: showHome } }, t('back'))));
 }
 
+async function showAchievements() {
+  stopCurrent();
+  mount(root, h('section.home', h('p.muted', t('loading'))));
+  const screen = await achievementsScreen(store.getPseudo(), showHome);
+  if (!current) mount(root, screen); // not replaced meanwhile by another screen
+}
+
 /** Non-blocking error banner (no browser dialog). */
 function alertBox(text) {
   const box = h('div.toast', { role: 'alert' }, text);
@@ -222,7 +319,8 @@ async function boot() {
     return;
   }
   initSounds(cfg);
-  flushPendingStats();
+  // Solo games that could not be sent earlier: their achievements are announced once sent
+  flushPendingStats().then(() => announceAchievements(cfg, store.getPseudo()));
   // Opened from a notification: go straight back to the online game
   if (new URLSearchParams(location.search).has('resume')) {
     history.replaceState(null, '', '/');

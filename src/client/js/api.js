@@ -23,9 +23,12 @@ async function post(record) {
   return res.ok;
 }
 
-/** Send a solo game record; kept locally and retried later if the server is unreachable. */
+/**
+ * Send a solo game record; kept locally and retried later if the server is unreachable.
+ * @returns {Promise<boolean>} true when the server recorded it now.
+ */
 export async function sendStats(record) {
-  try { await post(record); } catch { setPending([...pending(), record]); }
+  try { return await post(record); } catch { setPending([...pending(), record]); return false; }
 }
 
 /** Retry the records that could not be sent (called at startup). */
@@ -39,9 +42,39 @@ export async function flushPendingStats() {
   setPending(left);
 }
 
+/** Achievements of a pseudo: { list: [{ id, label, description, unlockedAt, progress }] }. */
+export async function fetchAchievements(pseudo) {
+  const res = await fetch('/api/achievements/' + encodeURIComponent(pseudo), { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+/** Achievements unlocked by the last games and not announced yet (the server forgets them). */
+export async function takeNewAchievements(pseudo) {
+  const res = await fetch('/api/achievements/' + encodeURIComponent(pseudo) + '/new', { method: 'POST' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return (await res.json()).list;
+}
+
 /** Aggregated statistics of a pseudo. */
 export async function fetchStats(pseudo) {
   const res = await fetch('/api/stats/' + encodeURIComponent(pseudo), { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+/** Customization of a pseudo saved on the server (defaults if never customized). */
+export async function fetchProfile(pseudo) {
+  const res = await fetch('/api/profile/' + encodeURIComponent(pseudo), { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+/** Save the customization of a pseudo on the server. */
+export async function saveProfile(pseudo, profile) {
+  const res = await fetch('/api/profile/' + encodeURIComponent(pseudo), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile)
+  });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
 }

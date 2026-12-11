@@ -10,6 +10,7 @@
 import { store } from './store.js';
 import { t } from './i18n/fr.js';
 import { getSubscription } from './push.js';
+import { announceAchievements } from './achievements.js';
 
 /**
  * @param {object} cfg - public configuration.
@@ -71,7 +72,10 @@ export function createOnlineController(cfg, opts) {
       } else if (msg.type === 'reaction') {
         if (typeof msg.text === 'string' && controller.onReaction) controller.onReaction(msg.text);
       } else if (msg.type === 'state') {
+        // The server records the game (and its achievements) before sending the final state
+        const wasOver = !!(state && state.view && state.view.phase === 'gameOver');
         state = msg;
+        if (!wasOver && msg.view && msg.view.phase === 'gameOver') announceAchievements(cfg, msg.names[msg.seat], cfg.achievements.toastDelayMs);
         opts.onChange();
       } else if (msg.type === 'error') {
         // A seat that no longer exists (room expired): forget it and leave.
@@ -130,6 +134,19 @@ export function createOnlineController(cfg, opts) {
     opponentConnected: () => !!(state && state.connected[1 - state.seat]),
     waitingOpponent: () => !state || !state.view,
     waitingReady: () => !!(state && state.ready[state.seat]),
+    /** Customization [mine, opponent's] sent by the server, or null when customization is off. */
+    profiles() {
+      if (!cfg.profile.enabled || !state || !state.profiles) return null;
+      return [state.profiles[state.seat], state.profiles[1 - state.seat]];
+    },
+    opponentReady: () => !!(state && state.ready[1 - state.seat]),
+    opponentLeft: () => !!(state && state.left && state.left[1 - state.seat]),
+    /** Series score in this room, from this phone's side: { me, opp, draws }, or null if hidden. */
+    series() {
+      const s = state && state.series;
+      if (!s) return null;
+      return { me: s.wins[state.seat], opp: s.wins[1 - state.seat], draws: s.draws };
+    },
     view: () => (state ? state.view : null),
     canAct() {
       const v = state && state.view;

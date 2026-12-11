@@ -11,6 +11,10 @@ import { createGame, applyAction, getView, startNextRound, RuleError } from '../
 import { makeRng, randomSeed } from '../shared/rng.js';
 import { log } from './logger.js';
 
+const count = (v) => Number.isInteger(v) && v >= 0;
+/** Saved series score is readable (rooms saved before the series existed have none). */
+const validSeries = (x) => !!x && Array.isArray(x.wins) && x.wins.length === 2 && x.wins.every(count) && count(x.draws);
+
 /** Error with a stable code sent to the client. */
 export class RoomError extends Error {
   constructor(code) { super(code); this.name = 'RoomError'; this.code = code; }
@@ -19,7 +23,8 @@ export class RoomError extends Error {
 /**
  * @param {object} cfg - validated configuration (rules, online).
  * @param {object} hooks - optional callbacks: onGameOver(room); onChange() after any change
- *                         worth saving (new room, move, deletion...).
+ *                         worth saving (new room, move, deletion...); profileOf(pseudo) gives a
+ *                         player's customization (avatar, colour, card back), sent with the state.
  */
 export function createRoomManager(cfg, hooks = {}) {
   const online = cfg.online;
@@ -60,8 +65,9 @@ export function createRoomManager(cfg, hooks = {}) {
     }
     return {
       code: room.code,
-      seats: room.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null } : null)),
+      seats: room.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, left: !!s.left } : null)),
       game,
+      series: room.series,
       gameNo: room.gameNo || 0,
       ready: room.ready.slice(),
       recorded: room.recorded,
@@ -74,6 +80,21 @@ export function createRoomManager(cfg, hooks = {}) {
     room.gameNo = (room.gameNo || 0) + 1; // tells a rematch apart from the previous game
     room.ready = [false, false];
     room.recorded = false;
+  }
+
+  /** Empty series score: games won by each seat, and draws, in this room. */
+  const newSeries = () => ({ wins: [0, 0], draws: 0 });
+
+  /** Count a finished game in the room's series score. */
+  function addToSeries(room) {
+    const w = room.game.winner;
+    if (w === -1) room.series.draws++;
+    else room.series.wins[w]++;
+  }
+
+  function deleteRoom(room) {
+    clearTimeout(room.expiry);
+    rooms.delete(room.code);
   }
 
   function seatOf(room, token) {
@@ -92,7 +113,8 @@ export function createRoomManager(cfg, hooks = {}) {
     /** Create a room; the creator takes seat 0. */
     create(pseudo, conn) {
       if (rooms.size >= online.maxRooms) throw new RoomError('tooManyRooms');
-      const room = { code: newCode(), seats: [{ pseudo, token: newToken(), conn }, null], game: null, ready: [false, false], expiry: null, recorded: false, emptySince: null };
+      const room = { code: newCode(), seats: [{ pseudo, token: newToken(), conn }, null], game: null, ready: [false, false],
+        series: newSeries(), expiry: null, recorded: false, emptySince: null };
       rooms.set(room.code, room);
       changed();
       return { room, seat: 0, token: room.seats[0].token };
@@ -113,6 +135,7 @@ export function createRoomManager(cfg, hooks = {}) {
     resume(code, token, conn) {
       const room = getRoom(code);
       const seat = seatOf(room, token);
+      if (room.seats[seat].left) throw new RoomError('badToken'); // this phone left the room for good
       const old = room.seats[seat].conn;
       room.seats[seat].conn = conn;
       room.seats[seat].visible = true; // until the phone says it went to the background
@@ -136,6 +159,7 @@ export function createRoomManager(cfg, hooks = {}) {
       applyAction(room.game, seat, action);
       if (room.game.phase === 'gameOver' && !room.recorded) {
         room.recorded = true;
+        addToSeries(room);
         hooks.onGameOver?.(room);
       }
       changed();
@@ -145,12 +169,31 @@ export function createRoomManager(cfg, hooks = {}) {
     ready(room, seat) {
       const g = room.game;
       if (!g || (g.phase !== 'roundOver' && g.phase !== 'gameOver')) throw new RuleError('notRoundOver');
+      if (room.seats.some(s => s && s.left)) throw new RoomError('opponentLeft'); // no rematch alone
       room.ready[seat] = true;
       if (room.ready.every(Boolean)) {
         if (g.phase === 'gameOver') startGame(room);
         else { startNextRound(g); room.ready = [false, false]; }
       }
       changed();
+    },
+
+    /**
+     * A player leaves the room for good (button "Quitter le salon", or cancel while waiting).
+     * The other player is told; the room is deleted once nobody is left in it.
+     * Returns true if the room still exists (the other player must be told).
+     */
+    leave(room, seat) {
+      const s = room.seats[seat];
+      s.left = true;
+      s.conn = null;
+      s.push = null; // no more notifications for this phone
+      room.ready = [false, false];
+      const stillHere = room.seats.some(x => x && !x.left);
+      if (stillHere) scheduleExpiry(room);
+      else deleteRoom(room);
+      changed();
+      return stillHere;
     },
 
     /** Save the push subscription of a seat's phone (null to remove it). */
@@ -172,12 +215,21 @@ export function createRoomManager(cfg, hooks = {}) {
         seat,
         names: room.seats.map(s => (s ? s.pseudo : null)),
         connected: room.seats.map(s => !!(s && s.conn)),
+        left: room.seats.map(s => !!(s && s.left)),
+        profiles: hooks.profileOf ? room.seats.map(s => (s ? hooks.profileOf(s.pseudo) : null)) : null,
         ready: room.ready.slice(),
+        series: online.showSeries ? { wins: room.series.wins.slice(), draws: room.series.draws } : null,
         view: room.game ? getView(room.game, seat) : null
       };
     },
 
     count: () => rooms.size,
+
+    /** Rooms where a pseudo has a seat (to send a changed profile to the opponent). */
+    withPseudo(pseudo) {
+      const k = pseudo.trim().toLocaleLowerCase('fr');
+      return [...rooms.values()].filter(r => r.seats.some(s => s && !s.left && s.pseudo.toLocaleLowerCase('fr') === k));
+    },
 
     /** Every room as a plain object, for the rooms file. */
     snapshot: () => [...rooms.values()].map(serialize),
@@ -193,7 +245,8 @@ export function createRoomManager(cfg, hooks = {}) {
           if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || !r.seats[0]) throw new Error('bad room');
           const room = {
             code: r.code,
-            seats: r.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, conn: null } : null)),
+            seats: r.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, left: !!s.left, conn: null } : null)),
+            series: validSeries(r.series) ? { wins: r.series.wins.slice(), draws: r.series.draws } : newSeries(),
             gameNo: Number.isInteger(r.gameNo) ? r.gameNo : 0,
             // Same as a resumed solo game: the saved state plus the current rules and a fresh RNG
             game: r.game ? { ...r.game, rules: cfg.rules, rng: makeRng(randomSeed()) } : null,

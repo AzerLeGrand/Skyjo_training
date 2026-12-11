@@ -103,6 +103,7 @@ export function validateOnline(o, path = 'online') {
   req(posInt(o.pingIntervalMs), `${path}.pingIntervalMs`, 'an integer >= 1 (milliseconds)');
   req(Array.isArray(o.reconnectDelaysMs) && o.reconnectDelaysMs.length > 0 && o.reconnectDelaysMs.every(posInt),
     `${path}.reconnectDelaysMs`, 'a non-empty list of positive integers');
+  req(typeof o.showSeries === 'boolean', `${path}.showSeries`, 'true or false');
   return { ...o, reconnectDelaysMs: o.reconnectDelaysMs.slice(), reactions: validateReactions(o.reactions, `${path}.reactions`) };
 }
 
@@ -143,6 +144,47 @@ export function validatePush(p, path = 'push') {
   req(posInt(p.ttlSeconds), `${path}.ttlSeconds`, 'an integer >= 1 (seconds)');
   req(['very-low', 'low', 'normal', 'high'].includes(p.urgency), `${path}.urgency`, 'very-low, low, normal or high');
   return { ...p };
+}
+
+const ID = /^[a-z0-9-]+$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+// CSS background value: gradients, colours, sizes. No ; { } < > quotes: it cannot leave the property.
+const CSS_BG = /^[#a-zA-Z0-9(),.%\s/-]+$/;
+
+/** Player customization: colours, avatars (emojis), card backs, default and AI profiles. */
+export function validateProfile(p, path = 'profile') {
+  req(p && typeof p === 'object', path, 'an object');
+  req(typeof p.enabled === 'boolean', `${path}.enabled`, 'true or false');
+  req(typeof p.file === 'string' && p.file.length > 0, `${path}.file`, 'a file path');
+  req(Array.isArray(p.colors) && p.colors.length > 0, `${path}.colors`, 'a non-empty list');
+  p.colors.forEach((c, i) => {
+    req(c && typeof c.id === 'string' && ID.test(c.id), `${path}.colors[${i}].id`, 'an id (a-z, 0-9, -)');
+    req(typeof c.label === 'string' && c.label.length > 0, `${path}.colors[${i}].label`, 'a non-empty text');
+    req(typeof c.value === 'string' && COLOR.test(c.value), `${path}.colors[${i}].value`, 'a colour like "#6ea0ff"');
+  });
+  req(new Set(p.colors.map(c => c.id)).size === p.colors.length, `${path}.colors`, 'distinct ids');
+  req(Array.isArray(p.avatars) && p.avatars.every(a => typeof a === 'string' && a.trim().length > 0 && [...a].length <= 8),
+    `${path}.avatars`, 'a list of short texts (emojis)');
+  req(new Set(p.avatars).size === p.avatars.length, `${path}.avatars`, 'no avatar listed twice');
+  req(Array.isArray(p.cardBacks) && p.cardBacks.length > 0, `${path}.cardBacks`, 'a non-empty list');
+  p.cardBacks.forEach((b, i) => {
+    const bp = `${path}.cardBacks[${i}]`;
+    req(b && typeof b.id === 'string' && ID.test(b.id), `${bp}.id`, 'an id (a-z, 0-9, -)');
+    req(typeof b.label === 'string' && b.label.length > 0, `${bp}.label`, 'a non-empty text');
+    req(typeof b.background === 'string' && CSS_BG.test(b.background), `${bp}.background`, 'a CSS background (gradients, colours)');
+    req(typeof b.border === 'string' && COLOR.test(b.border), `${bp}.border`, 'a colour like "#5d63b8"');
+  });
+  req(new Set(p.cardBacks.map(b => b.id)).size === p.cardBacks.length, `${path}.cardBacks`, 'distinct ids');
+  const checkProfile = (x, xp, anyAvatar) => {
+    req(x && typeof x === 'object', xp, 'an object');
+    req(p.colors.some(c => c.id === x.color), `${xp}.color`, 'an id from profile.colors');
+    req(typeof x.avatar === 'string' && (x.avatar === '' || anyAvatar || p.avatars.includes(x.avatar)), `${xp}.avatar`,
+      anyAvatar ? 'a text ("" = initial of the name)' : '"" (initial of the pseudo) or an item of profile.avatars');
+    req(p.cardBacks.some(b => b.id === x.back), `${xp}.back`, 'an id from profile.cardBacks');
+  };
+  checkProfile(p.defaults, `${path}.defaults`, false);
+  checkProfile(p.ai, `${path}.ai`, true);
+  return JSON.parse(JSON.stringify(p));
 }
 
 /** Pseudo check shared by the HTTP and WebSocket handlers. */

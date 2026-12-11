@@ -13,6 +13,8 @@ import { t } from './i18n/fr.js';
 import { reviewDecisions, adviceFromChoice } from './aids.js';
 import { roundsFor } from './statsShape.js';
 import { sendStats } from './api.js';
+import { announceAchievements } from './achievements.js';
+import { myProfile } from './profile.js';
 
 const HUMAN = 0;
 const AI = 1;
@@ -88,7 +90,7 @@ export function createSoloController(cfg, opts) {
     if (statsSent) return;
     statsSent = true;
     const pseudo = store.getPseudo();
-    sendStats({
+    const sent = sendStats({
       pseudo,
       mode: 'solo',
       level: level.id,
@@ -97,6 +99,7 @@ export function createSoloController(cfg, opts) {
       rounds: roundsFor(game.history, HUMAN),
       review: reviewTotals
     });
+    sent.then((ok) => { if (ok) announceAchievements(cfg, pseudo, cfg.achievements.toastDelayMs); });
   }
 
   function afterChange(prevPhase) {
@@ -142,6 +145,8 @@ export function createSoloController(cfg, opts) {
     mode: 'solo',
     names: [t('you'), t('aiLevel', { level: level.label })],
     levelId: level.id,
+    /** Customization [mine, AI's], or null when customization is off. */
+    profiles: () => (cfg.profile.enabled ? [myProfile(cfg), cfg.profile.ai] : null),
     view: () => getView(game, HUMAN),
     /** True when the human may act now. */
     canAct() {

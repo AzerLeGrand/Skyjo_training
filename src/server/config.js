@@ -13,7 +13,8 @@ import { parse } from 'yaml';
 import { validateRules, ConfigError } from '../shared/rulesConfig.js';
 import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
-import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateUpdate } from './serverConfig.js';
+import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateProfile, validateUpdate } from './serverConfig.js';
+import { validateAchievements } from './achievements.js';
 import { mergeConfig, diffEntries, unknownPaths, formatPath } from './configMerge.js';
 
 export { ConfigError };
@@ -76,17 +77,20 @@ export function readConfigData(file = configPath(), defaults = readYaml(DEFAULTS
  */
 export function validateConfig(data) {
   const strategies = validateStrategies(data.strategies);
+  const ai = validateAi(data.ai, strategies);
   return Object.freeze({
     rules: validateRules(data.rules),
     strategies,
-    ai: validateAi(data.ai, strategies),
+    ai,
     server: validateServer(data.server),
     pseudo: validatePseudo(data.pseudo),
     ui: validateUi(data.ui),
     online: validateOnline(data.online),
     pwa: validatePwa(data.pwa),
     push: validatePush(data.push),
-    update: validateUpdate(data.update)
+    profile: validateProfile(data.profile),
+    update: validateUpdate(data.update),
+    achievements: validateAchievements(data.achievements, ai.levels)
   });
 }
 
@@ -117,11 +121,14 @@ export function publicConfig(cfg) {
     },
     pseudo: cfg.pseudo,
     ui: cfg.ui,
+    profile: { enabled: cfg.profile.enabled, colors: cfg.profile.colors, avatars: cfg.profile.avatars,
+      cardBacks: cfg.profile.cardBacks, defaults: cfg.profile.defaults, ai: cfg.profile.ai },
     online: {
       wsPath: cfg.online.wsPath,
       codeLength: cfg.online.codeLength,
       reconnectDelaysMs: cfg.online.reconnectDelaysMs,
       reactions: cfg.online.reactions
-    }
+    },
+    achievements: { enabled: cfg.achievements.enabled, toastMs: cfg.achievements.toastMs, toastDelayMs: cfg.achievements.toastDelayMs, toastMax: cfg.achievements.toastMax }
   };
 }

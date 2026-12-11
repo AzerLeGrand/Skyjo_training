@@ -46,7 +46,8 @@ button:disabled { opacity: .45; cursor: default; }
 .card-low { background: var(--c-low); }
 .card-mid { background: var(--c-mid); color: #2a2200; }
 .card-high { background: var(--c-high); }
-.card-back { background: repeating-linear-gradient(45deg, #2a2f7a 0 6px, #232766 6px 12px); border-color: #5d63b8; }
+/* Card back: chosen by each player (config profile.cardBacks, variables set on the board or pile) */
+.card-back { background: var(--back-bg, repeating-linear-gradient(45deg, #2a2f7a 0 6px, #232766 6px 12px)); border-color: var(--back-border, #5d63b8); }
 .card-gone { background: transparent; border: 2px dashed var(--line); }
 .card-empty, .card-placeholder { background: transparent; border: 2px dashed var(--line); width: var(--cw); aspect-ratio: 2 / 2.8; border-radius: 10px; }
 button.card { cursor: pointer; }
@@ -70,6 +71,8 @@ button.card { cursor: pointer; }
 .overlay { position: fixed; inset: 0; background: rgba(5, 6, 20, .72); display: grid; place-items: center; z-index: 10; padding: 16px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; width: min(420px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .panel h2 { margin: 0 0 10px; text-align: center; }
+.series { text-align: center; color: var(--muted); margin: -4px 0 10px; font-size: 14px; }
+.rematch-offer { text-align: center; color: var(--accent); font-weight: 700; margin: 8px 0 0; }
 .verdict { text-align: center; font-size: 22px; font-weight: 800; margin: 4px 0 10px; }
 .scores { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
 .scores th, .scores td { padding: 6px; text-align: center; border-bottom: 1px solid var(--line); }
@@ -82,6 +85,21 @@ button.card { cursor: pointer; }
 .home .muted { color: var(--muted); text-align: center; margin: 0; }
 .home .small { font-size: 13px; margin-top: 8px; }
 .stats h1 { font-size: 26px; }
+
+/* Achievements: list screen and unlock banner */
+.achievements h1 { font-size: 26px; margin-bottom: 0; }
+.ach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ach { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; opacity: .5; }
+.ach.ach-done { opacity: 1; border-color: var(--accent); }
+.ach-label { font-weight: 700; }
+.ach-desc { font-size: 14px; color: var(--muted); }
+.ach-meta { font-size: 12px; color: var(--accent); margin-top: 2px; }
+.ach-toasts { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(420px, 92vw); display: flex; flex-direction: column; gap: 6px; z-index: 30; pointer-events: none; }
+.ach-toast { background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; box-shadow: 0 4px 16px rgba(0, 0, 0, .4); animation: ach-in .3s ease-out; }
+.ach-toast-head { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+.ach-toast-desc { font-size: 13px; color: var(--muted); }
+@keyframes ach-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .ach-toast { animation: none; } }
 .stats h2 { font-size: 18px; margin: 10px 0 0; }
 .table-wrap { overflow-x: auto; }
 .tools { display: flex; flex-direction: column; justify-content: center; gap: 8px; }
@@ -137,3 +155,22 @@ button.card { cursor: pointer; }
 }
 @keyframes react-fade { 0% { opacity: 0; } 10%, 85% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .react-bubble { animation-name: react-fade; } }
+
+/* Player customization: avatar disc and coloured name */
+.name-tag { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+  font-size: 13px; line-height: 1; font-weight: 800; color: #0d0f2a; }
+.profile-preview { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.profile-preview .avatar { width: 64px; height: 64px; font-size: 36px; }
+.profile-preview .name { font-size: 22px; font-weight: 700; }
+.profile-preview .board { margin-top: 4px; }
+.home h2.pick-title { font-size: 15px; color: var(--muted); margin: 6px 0 0; font-weight: 600; }
+.pick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.home .pick-grid button { min-height: 46px; padding: 0; font-size: 24px; border-radius: 10px; }
+.home .pick-grid button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--accent); border-color: var(--accent); }
+.home .pick-grid button.initial { font-size: 18px; font-weight: 800; }
+.pick-colors button { border: 2px solid transparent; }
+.pick-backs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.home .pick-backs button { min-height: 0; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; }
+.home .pick-backs button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--accent); border-color: var(--accent); }
+.pick-backs .card { width: 44px; border-radius: 6px; }

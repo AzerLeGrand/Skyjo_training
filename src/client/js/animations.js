@@ -237,10 +237,23 @@ export function createAnimator(cfg, hooks) {
     return `${PERSPECTIVE} translate(${dx}px, ${dy}px) scale(${sc}) rotateY(${rot}deg)`;
   }
 
-  function makeSprite(at, v, withBack) {
+  /**
+   * @param {DOMRect} at - where the sprite is drawn.
+   * @param {number} v - card value.
+   * @param {boolean} withBack - the card is turned over during the move.
+   * @param {Element|null} owner - element whose card back the sprite copies (player customization).
+   */
+  function makeSprite(at, v, withBack, owner) {
     const front = cardEl(cfg, { v, up: true, gone: false }, { extra: 'face' });
     const back = withBack ? cardEl(cfg, { v: null, up: false, gone: false }, { extra: 'face face-back' }) : null;
     const el = h('div.sprite', front, back);
+    if (back && owner) {
+      const css = getComputedStyle(owner);
+      for (const k of ['--back-bg', '--back-border']) {
+        const val = css.getPropertyValue(k).trim();
+        if (val) el.style.setProperty(k, val);
+      }
+    }
     Object.assign(el.style, {
       left: at.left + 'px', top: at.top + 'px', width: at.width + 'px', height: at.height + 'px',
       fontSize: (at.width * 0.42) + 'px'
@@ -278,7 +291,9 @@ export function createAnimator(cfg, hooks) {
         ];
         if (!s.shownBefore) fill = 'forwards';
       }
-      const el = makeSprite(at, s.v, s.kind === 'flip' || s.flip);
+      // The hidden face comes from the slot or pile the card leaves (or turns over on)
+      const owner = root.querySelector(`[data-anim="${s.from || s.key}"]`);
+      const el = makeSprite(at, s.v, s.kind === 'flip' || s.flip, owner);
       if (fill === 'forwards') el.style.opacity = '0'; // invisible until its turn comes
       const anim = el.animate(frames, { duration: s.dur, delay: s.start, easing: opt.easing, fill });
       // Rendered a little after planning: start where the animation should be by now.
