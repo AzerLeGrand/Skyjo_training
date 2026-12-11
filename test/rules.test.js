@@ -92,3 +92,106 @@ test('alternate first player switches starter between rounds', () => {
   for (const p of [0, 1]) for (const a of legalActions(g, p).slice(0, 2)) applyAction(g, p, a);
   assert.equal(g.current, 0);
 });
+
+// ------------------------------------------------------------------ more than 2 players
+
+const line = (vals, hiddenFirst) => [hiddenFirst === undefined ? null : down(hiddenFirst), ...vals.map(up)].filter(Boolean);
+const noColumn = [1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2]; // 11 face-up cards, no identical column
+
+test('3 players: turn order, closer then every other player plays once more', () => {
+  const g = createGame(cfg.rules, makeRng(7), 3);
+  g.boards = [line(noColumn, 5), line(Array(11).fill(4), 4), line(Array(11).fill(0), 0)];
+  g.phase = 'turn'; g.current = 1; g.step = 'choose'; g.starter = 1;
+  // Player 1 discards a drawn card: next is player 2, then player 0
+  g.deck.push(9);
+  applyAction(g, 1, { type: 'draw' });
+  applyAction(g, 1, { type: 'discardDrawn', pos: 0 });
+  assert.equal(g.closer, 1); // player 1 revealed the last hidden card
+  assert.equal(g.current, 2);
+  g.deck.push(9);
+  applyAction(g, 2, { type: 'draw' });
+  applyAction(g, 2, { type: 'discardDrawn', pos: 0 });
+  assert.equal(g.phase, 'turn');
+  assert.equal(g.current, 0);
+  g.deck.push(9);
+  applyAction(g, 0, { type: 'draw' });
+  applyAction(g, 0, { type: 'discardDrawn', pos: 0 });
+  assert.equal(g.phase, 'roundOver'); // player 1 does not play again
+  assert.equal(g.history[0].turns, 3);
+});
+
+test('3 players: closer doubled when another player has an equal score (official example)', () => {
+  // Official example: A closes with 10, B has 24, C has 10 -> A scores 20
+  const g = createGame(cfg.rules, makeRng(8), 3);
+  const ten = [0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4]; // sum 10, columns not identical
+  g.boards = [[down(4), ...[0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 0].map(up)], ten.map(up).map((s, i) => (i === 0 ? down(s.v) : s)), [up(12), up(12), down(0), ...[0, 0, 0, 0, 0, 0, 0, 0, 0].map(up)]];
+  g.boards[2][3] = up(0);
+  g.phase = 'turn'; g.current = 0; g.step = 'choose'; g.starter = 0;
+  g.deck.push(4);
+  applyAction(g, 0, { type: 'draw' });
+  applyAction(g, 0, { type: 'swapDrawn', pos: 0 }); // player 0 closes with 10
+  g.deck.push(12);
+  applyAction(g, 1, { type: 'draw' });
+  applyAction(g, 1, { type: 'discardDrawn', pos: 0 }); // player 1 reveals its 0: total 10
+  g.deck.push(12);
+  applyAction(g, 2, { type: 'draw' });
+  applyAction(g, 2, { type: 'discardDrawn', pos: 2 }); // player 2 reveals its 0: total 24
+  const h = g.history[0];
+  assert.deepEqual(h.raw, [10, 10, 24]);
+  assert.deepEqual(h.scores, [20, 10, 24]);
+  assert.equal(h.doubled, 0);
+});
+
+test('3 players: closer strictly lowest is not doubled', () => {
+  const g = createGame(cfg.rules, makeRng(9), 3);
+  g.boards = [line(Array(11).fill(0), 1), line(Array(11).fill(5), 5), line(Array(11).fill(4), 4)];
+  g.boards[1][1] = up(6); g.boards[2][1] = up(6); // break the identical columns
+  g.boards[0][1] = up(-1); g.boards[1][4] = up(7); g.boards[2][4] = up(7);
+  g.phase = 'turn'; g.current = 0; g.step = 'choose'; g.starter = 0;
+  g.deck.push(9);
+  applyAction(g, 0, { type: 'draw' });
+  applyAction(g, 0, { type: 'discardDrawn', pos: 0 });
+  for (const p of [1, 2]) {
+    g.deck.push(9);
+    applyAction(g, p, { type: 'draw' });
+    applyAction(g, p, { type: 'discardDrawn', pos: 0 });
+  }
+  const h = g.history[0];
+  assert.equal(h.doubled, null);
+  assert.deepEqual(h.scores, h.raw);
+});
+
+test('4 players: deal, views and actions of every seat', () => {
+  const g = createGame(cfg.rules, makeRng(10), 4);
+  assert.equal(g.boards.length, 4);
+  assert.equal(g.deck.length, 150 - 4 * 12 - 1);
+  for (let p = 0; p < 4; p++) for (const a of legalActions(g, p).slice(0, 2)) applyAction(g, p, a);
+  assert.equal(g.phase, 'turn');
+  const v = getView(g, 3);
+  assert.equal(v.boards.length, 4);
+  assert.equal(v.totals.length, 4);
+  assert.throws(() => applyAction(g, 4, { type: 'draw' }), (e) => e.code === 'badPlayer');
+});
+
+test('game over: equal lowest totals share the win', () => {
+  const g = createGame(cfg.rules, makeRng(11), 3);
+  g.totals = [40, 95, 41]; // player 0 closes with 1 and is doubled (player 2 also has 1): 42 each
+  g.boards = [line(Array(11).fill(0), 0), line(Array(11).fill(10), 10), line(Array(11).fill(0), 0)];
+  g.boards[1][1] = up(11); g.boards[1][4] = up(12);
+  g.boards[0][1] = up(1); g.boards[2][1] = up(1);
+  g.phase = 'turn'; g.current = 0; g.step = 'choose'; g.starter = 0;
+  for (const p of [0, 1, 2]) {
+    g.deck.push(-2);
+    applyAction(g, p, { type: 'draw' });
+    applyAction(g, p, { type: 'discardDrawn', pos: 0 });
+  }
+  assert.equal(g.phase, 'gameOver');
+  assert.deepEqual(g.winners, [0, 2]);
+  assert.equal(g.winner, -1);
+});
+
+test('player count is limited by the deck and the official maximum', () => {
+  assert.throws(() => createGame(cfg.rules, makeRng(1), 1), RangeError);
+  assert.throws(() => createGame(cfg.rules, makeRng(1), 9), RangeError);
+  assert.ok(createGame(cfg.rules, makeRng(1), 8));
+});

@@ -1,9 +1,12 @@
 /**
- * Skyjo rules engine — 2 players, classic rules. Pure module (no I/O):
+ * Skyjo rules engine — 2 to MAX_PLAYERS players, classic rules. Pure module (no I/O):
  * the same code runs the online game on the server and the solo game in the browser.
+ * Players are numbered 0..n-1 and play in that order (player p is followed by (p + 1) % n).
+ * The number of players is the number of boards (game.boards.length), so a saved game
+ * needs no extra field.
  *
  * A game is a plain object mutated only through the functions of this module:
- *   createGame(rules, rng)       -> deals round 1 (phase "setup")
+ *   createGame(rules, rng, n)    -> deals round 1 (phase "setup"), n players (default 2)
  *   applyAction(game, p, action) -> validates and plays one action of player p
  *   startNextRound(game)         -> after a round ends (phase "roundOver")
  *   getView(game, p)             -> what player p is allowed to see (hidden cards removed)
@@ -22,14 +25,35 @@
  *   { type: 'discardDrawn', pos }  discard the drawn card and reveal hidden slot pos
  *                                  (pos must be null only if no hidden card is left)
  *
- * Behaviour matches legacy/engine.js (same random draws for the same seed),
+ * Behaviour matches legacy/engine.js for 2 players (same random draws for the same seed),
  * with the optional rules exposed in config.yml.
+ *
+ * More than 2 players (official rules, Magilano): once a player has revealed all their cards,
+ * every other player plays one more turn; the closer's score is doubled if another player
+ * has a lower or equal round score. Lowest total wins; equal lowest totals share the win.
  */
 import { shuffle } from './rng.js';
 import { buildDeck } from './deck.js';
 import { clearColumns, hiddenCount, hiddenSlots, visibleSum } from './board.js';
 
+/** Default number of players (solo game, legacy comparison). */
 export const PLAYERS = 2;
+/** Most players the official rules allow (written on the box: 2 to 8). */
+export const MAX_PLAYERS = 8;
+
+/** Total number of cards of a rules' deck. */
+export function deckTotal(rules) {
+  return Object.values(rules.distribution).reduce((a, b) => a + b, 0);
+}
+
+/** Most players the deck can serve: one board each, the first discard card and one card to draw. */
+export function deckMaxPlayers(rules) {
+  return Math.min(MAX_PLAYERS, Math.floor((deckTotal(rules) - 2) / (rules.columns * rules.rows)));
+}
+
+/** Number of players of a game. */
+export const playerCount = (game) => game.boards.length;
+const zeros = (n) => new Array(n).fill(0);
 
 /** Error raised for an illegal action. `code` is stable and can be translated by the UI. */
 export class RuleError extends Error {
@@ -46,18 +70,22 @@ export class RuleError extends Error {
  * Create a game and deal its first round.
  * @param {object} rules - validated rules (see rulesConfig.js).
  * @param {() => number} rng - seeded PRNG (see rng.js).
+ * @param {number} [players] - number of players, 2 to deckMaxPlayers(rules).
  */
-export function createGame(rules, rng) {
+export function createGame(rules, rng, players = PLAYERS) {
   if (!rules || typeof rules !== 'object') throw new TypeError('createGame: rules required');
   if (typeof rng !== 'function') throw new TypeError('createGame: rng function required');
+  if (!Number.isInteger(players) || players < 2 || players > deckMaxPlayers(rules)) {
+    throw new RangeError(`createGame: players must be an integer between 2 and ${deckMaxPlayers(rules)}`);
+  }
   const game = {
     rules,
     rng,
     phase: 'setup',
     round: 0,
-    totals: [0, 0],
+    totals: zeros(players),
     history: [],          // one entry per finished round
-    boards: [null, null],
+    boards: new Array(players).fill(null),
     deck: [],
     discard: [],
     current: null,        // player to play (phase "turn")
@@ -67,13 +95,14 @@ export function createGame(rules, rng) {
     finalTurnsLeft: -1,
     turnsPlayed: 0,
     starter: null,
-    revealsDone: [0, 0],
-    roundColumns: [0, 0], // columns removed during play this round
+    revealsDone: zeros(players),
+    roundColumns: zeros(players), // columns removed during play this round
     reshuffles: 0,        // reshuffles this round
     stalled: false,       // round ended because no card could be drawn
     guardHit: false,      // round ended by the maxTurnsPerRound guard
     lastAction: null,
-    winner: null          // 0 | 1 | -1 (draw) once phase is "gameOver"
+    winner: null,         // once phase is "gameOver": the winner, or -1 if several share the win
+    winners: null         // once phase is "gameOver": every player with the lowest total
   };
   dealRound(game);
   return game;
@@ -91,14 +120,15 @@ function dealRound(game) {
   game.step = null;
   game.drawn = null;
   game.starter = null;
-  game.revealsDone = [0, 0];
-  game.roundColumns = [0, 0];
+  const players = playerCount(game);
+  game.revealsDone = zeros(players);
+  game.roundColumns = zeros(players);
   game.reshuffles = 0;
   game.stalled = false;
   game.guardHit = false;
   game.lastAction = null;
   const n = rules.columns * rules.rows;
-  for (let p = 0; p < PLAYERS; p++) {
+  for (let p = 0; p < players; p++) {
     const board = [];
     for (let i = 0; i < n; i++) board.push({ v: game.deck.pop(), up: false, gone: false });
     game.boards[p] = board;
@@ -116,10 +146,13 @@ export function startNextRound(game) {
 
 // ------------------------------------------------------------------ starting player
 
+/** Highest sum of the revealed cards; ties drawn at random (same draw as legacy/engine.js for 2 players). */
 function highestSumStarter(game) {
-  const s0 = visibleSum(game.boards[0]);
-  const s1 = visibleSum(game.boards[1]);
-  return s0 > s1 ? 0 : s1 > s0 ? 1 : (game.rng() < 0.5 ? 0 : 1);
+  const sums = game.boards.map(visibleSum);
+  const best = Math.max(...sums);
+  const tied = [];
+  sums.forEach((s, p) => { if (s === best) tied.push(p); });
+  return tied.length === 1 ? tied[0] : tied[Math.floor(game.rng() * tied.length)];
 }
 
 function chooseStarter(game) {
@@ -129,7 +162,7 @@ function chooseStarter(game) {
       if (prev && prev.closer !== null) return prev.closer;
       return highestSumStarter(game);
     case 'alternate':
-      if (prev && prev.starter !== null) return 1 - prev.starter;
+      if (prev && prev.starter !== null) return (prev.starter + 1) % playerCount(game);
       return highestSumStarter(game);
     case 'highestSum':
     default:
@@ -162,8 +195,8 @@ function drawCard(game) {
 
 // ------------------------------------------------------------------ validation helpers
 
-function checkPlayer(p) {
-  if (p !== 0 && p !== 1) throw new RuleError('badPlayer', 'Unknown player');
+function checkPlayer(game, p) {
+  if (!Number.isInteger(p) || p < 0 || p >= playerCount(game)) throw new RuleError('badPlayer', 'Unknown player');
 }
 
 function checkPos(game, p, pos) {
@@ -198,7 +231,7 @@ function revealCard(game, p, pos) {
  * @returns {{ roundOver: boolean, gameOver: boolean }}
  */
 export function applyAction(game, p, action) {
-  checkPlayer(p);
+  checkPlayer(game, p);
   if (!action || typeof action !== 'object') throw new RuleError('badAction', 'Action must be an object');
 
   switch (action.type) {
@@ -288,14 +321,14 @@ function endTurn(game, p) {
     if (game.finalTurnsLeft === 0) { endRound(game); return status(game); }
   } else if (game.closer === null && hiddenCount(game.boards[p]) === 0) {
     game.closer = p;
-    game.finalTurnsLeft = PLAYERS - 1; // every other player plays once more
+    game.finalTurnsLeft = playerCount(game) - 1; // every other player plays once more
   }
   if (game.turnsPlayed >= game.rules.guards.maxTurnsPerRound) {
     game.guardHit = true;
     endRound(game);
     return status(game);
   }
-  game.current = 1 - p;
+  game.current = (p + 1) % playerCount(game);
   game.step = 'choose';
   return status(game);
 }
@@ -311,20 +344,20 @@ function finalBoardScore(game, board) {
 
 function endRound(game) {
   const rules = game.rules;
-  const raw = [finalBoardScore(game, game.boards[0]), finalBoardScore(game, game.boards[1])];
+  const raw = game.boards.map(b => finalBoardScore(game, b));
   const scores = raw.slice();
   let doubled = null;
   const cp = rules.closerPenalty;
   if (game.closer !== null && cp.enabled) {
-    const c = game.closer, o = 1 - c;
-    const strictlyLowest = raw[c] < raw[o];
+    const c = game.closer;
+    // Doubled if another player has a lower or equal round score
+    const strictlyLowest = raw.every((r, p) => p === c || raw[c] < r);
     if (!strictlyLowest && (!cp.onlyIfPositive || raw[c] > 0)) {
       scores[c] *= cp.factor;
       doubled = c;
     }
   }
-  game.totals[0] += scores[0];
-  game.totals[1] += scores[1];
+  scores.forEach((s, p) => { game.totals[p] += s; });
   game.history.push({
     round: game.round,
     raw,
@@ -346,8 +379,10 @@ function endRound(game) {
   const reached = game.totals.some(t => t >= rules.endScore);
   if (reached || game.round >= rules.guards.maxRounds) {
     game.phase = 'gameOver';
-    const [a, b] = game.totals;
-    game.winner = a < b ? 0 : b < a ? 1 : -1;
+    const best = Math.min(...game.totals);
+    game.winners = [];
+    game.totals.forEach((t, p) => { if (t === best) game.winners.push(p); });
+    game.winner = game.winners.length === 1 ? game.winners[0] : -1;
   } else {
     game.phase = 'roundOver';
   }
@@ -364,7 +399,7 @@ function boardView(board) {
  * The discard pile is public: every card in it has been seen face up.
  */
 export function getView(game, p) {
-  checkPlayer(p);
+  checkPlayer(game, p);
   return {
     rules: game.rules,
     you: p,
@@ -372,7 +407,7 @@ export function getView(game, p) {
     round: game.round,
     totals: game.totals.slice(),
     history: game.history.map(h => ({ ...h })),
-    boards: [boardView(game.boards[0]), boardView(game.boards[1])],
+    boards: game.boards.map(boardView),
     discard: game.discard.slice(),
     deckSize: game.deck.length,
     current: game.current,
@@ -382,13 +417,14 @@ export function getView(game, p) {
     starter: game.starter,
     revealsDone: game.revealsDone.slice(),
     lastAction: game.lastAction ? { ...game.lastAction } : null,
-    winner: game.winner
+    winner: game.winner,
+    winners: game.winners ? game.winners.slice() : null
   };
 }
 
 /** Every legal action of player p in the current state. */
 export function legalActions(game, p) {
-  checkPlayer(p);
+  checkPlayer(game, p);
   const board = game.boards[p];
   const out = [];
   if (game.phase === 'setup') {
