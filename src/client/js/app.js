@@ -13,6 +13,7 @@ import { createSoloController } from './soloController.js';
 import { createGameView } from './views/gameView.js';
 import { createOnlineController } from './onlineController.js';
 import { isInstalled, pushStatus, enablePush } from './push.js';
+import { initSounds } from './sounds.js';
 import { announceAchievements, achievementsScreen } from './achievements.js';
 
 const root = document.getElementById('app');
@@ -317,6 +318,7 @@ async function boot() {
       h('button', { type: 'button', on: { click: boot } }, t('retry'))));
     return;
   }
+  initSounds(cfg);
   // Solo games that could not be sent earlier: their achievements are announced once sent
   flushPendingStats().then(() => announceAchievements(cfg, store.getPseudo()));
   // Opened from a notification: go straight back to the online game

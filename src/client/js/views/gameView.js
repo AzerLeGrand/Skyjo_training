@@ -16,6 +16,13 @@ import { cardEl, boardEl, colorClass } from '../render.js';
 import { counterData, reviewLines } from '../aids.js';
 import { createAnimator, slotKey } from '../animations.js';
 import { nameTag, colorOf, applyBack } from '../profile.js';
+import { playSound, soundOn, setSoundOn, soundAvailable } from '../sounds.js';
+
+// Speaker icons of the sound button (stroke in the text colour of the button)
+const SPEAKER = '<path d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor" stroke="none"/>';
+const svgIcon = (inner) => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${SPEAKER}${inner}</svg>`;
+const SPEAKER_ON = svgIcon('<path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>');
+const SPEAKER_OFF = svgIcon('<path d="M16 9.5l5 5M21 9.5l-5 5"/>');
 
 /**
  * @param {HTMLElement} root
@@ -38,7 +45,12 @@ export function createGameView(root, cfg, controller, nav) {
   if (reactionsOn) controller.onReaction = (text) => showReaction('opp', text);
   const animator = createAnimator(cfg, {
     // Delayed re-render (end of an animation): only if the player has not left the game screen
-    rerender: () => { if (header && header.isConnected) render(); }
+    rerender: () => { if (header && header.isConnected) render(); },
+    // "Your turn" is only useful online (in solo the AI answers at once), unless configured
+    sound: (name, delayMs, gain) => {
+      if (name === 'yourTurn' && controller.mode !== 'online' && !cfg.ui.sounds.yourTurnSolo) return;
+      playSound(name, delayMs, gain);
+    }
   });
   // Solo: the AI waits for the animations of the previous move before playing
   controller.animationWait = () => animator.idle();
@@ -140,7 +152,8 @@ export function createGameView(root, cfg, controller, nav) {
     return h('header.scorebar',
       h('span.bar-actions',
         h('button.link', { type: 'button', on: { click: nav.home } }, t('home')),
-        canAbandon ? h('button.link.abandon', { type: 'button', on: { click: askAbandon } }, t('abandon')) : null),
+        canAbandon ? h('button.link.abandon', { type: 'button', on: { click: askAbandon } }, t('abandon')) : null,
+        soundButton()),
       h('span.round', controller.mode === 'online' ? `${t('roundCode', { code: controller.code() })} · ${t('round', { n: view.round })}` : t('round', { n: view.round })),
       h('span.tot', coloredName(0), ` ${view.totals[me]} · `, coloredName(1), ` ${view.totals[opp]}`));
   }
@@ -154,6 +167,19 @@ export function createGameView(root, cfg, controller, nav) {
     const el = h('span', controller.names[i]);
     if (p && p[i]) el.style.color = colorOf(cfg, p[i]);
     return el;
+  }
+
+  /** Sound on/off switch (speaker icon), remembered on the phone. Hidden when sounds are off in the configuration. */
+  function soundButton() {
+    if (!soundAvailable()) return null;
+    const on = soundOn();
+    const label = t(on ? 'soundMute' : 'soundUnmute');
+    const btn = h('button.link.sound', {
+      type: 'button', 'aria-pressed': String(on), 'aria-label': label, title: label,
+      on: { click: () => { setSoundOn(!on); render(); } }
+    });
+    btn.innerHTML = on ? SPEAKER_ON : SPEAKER_OFF; // fixed markup, no user data
+    return btn;
   }
 
   function piles(view) {

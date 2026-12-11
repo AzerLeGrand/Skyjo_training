@@ -29,6 +29,9 @@ button:disabled { opacity: .45; cursor: default; }
 .scorebar { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .scorebar .bar-actions { display: flex; gap: 4px; }
 .scorebar .abandon { color: var(--muted); }
+.scorebar .sound { display: inline-flex; align-items: center; }
+.scorebar .sound[aria-pressed="false"] { color: var(--muted); }
+.scorebar .round { white-space: nowrap; }
 .scorebar .tot { color: var(--ink); font-weight: 600; }
 
 /* Boards */

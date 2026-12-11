@@ -49,7 +49,40 @@ export function validateUi(u, path = 'ui') {
   for (const k of ['flipMs', 'moveMs', 'clearMs']) req(posInt(a[k]), `${ap}.${k}`, 'an integer >= 1 (milliseconds)');
   for (const k of ['revealStaggerMs', 'roundEndPauseMs']) req(nonNegInt(a[k]), `${ap}.${k}`, 'an integer >= 0 (milliseconds)');
   req(typeof a.easing === 'string' && /^[a-z0-9(),.\s-]+$/.test(a.easing), `${ap}.easing`, 'a CSS easing (e.g. ease-out)');
+  validateSounds(u.sounds, `${path}.sounds`);
   return JSON.parse(JSON.stringify(u));
+}
+
+const SOUND_NAMES = ['flip', 'draw', 'place', 'discard', 'clear', 'yourTurn', 'roundEnd', 'gameWin', 'gameLose'];
+const NOTE_TYPES = ['sine', 'triangle', 'square', 'sawtooth', 'noise'];
+const unit = (v) => typeof v === 'number' && v >= 0 && v <= 1;
+const hz = (v) => typeof v === 'number' && v >= 20 && v <= 20000;
+
+function validateSounds(s, path) {
+  req(s && typeof s === 'object', path, 'an object');
+  for (const k of ['enabled', 'defaultOn', 'ambient', 'yourTurnSolo']) req(typeof s[k] === 'boolean', `${path}.${k}`, 'a boolean');
+  req(unit(s.volume), `${path}.volume`, 'a number between 0 and 1');
+  req(unit(s.roundEndFlipGain), `${path}.roundEndFlipGain`, 'a number between 0 and 1');
+  req(s.library && typeof s.library === 'object', `${path}.library`, 'an object');
+  for (const name of Object.keys(s.library)) {
+    req(SOUND_NAMES.includes(name), `${path}.library.${name}`, `one of ${SOUND_NAMES.join(', ')}`);
+  }
+  for (const name of SOUND_NAMES) {
+    const lp = `${path}.library.${name}`;
+    const notes = s.library[name];
+    req(Array.isArray(notes), lp, 'a list of notes ([] for no sound)');
+    notes.forEach((n, i) => {
+      const np = `${lp}[${i}]`;
+      req(n && typeof n === 'object', np, 'a note { type, at, ms, gain, freq }');
+      req(NOTE_TYPES.includes(n.type), `${np}.type`, NOTE_TYPES.join(' | '));
+      req(nonNegInt(n.at), `${np}.at`, 'an integer >= 0 (milliseconds)');
+      req(posInt(n.ms), `${np}.ms`, 'an integer >= 1 (milliseconds)');
+      req(unit(n.gain) && n.gain > 0, `${np}.gain`, 'a number between 0 (excluded) and 1');
+      req(hz(n.freq), `${np}.freq`, 'a frequency between 20 and 20000 Hz');
+      req(n.to === undefined || hz(n.to), `${np}.to`, 'a frequency between 20 and 20000 Hz');
+      if (n.type === 'noise') req(typeof n.q === 'number' && n.q > 0, `${np}.q`, 'a number > 0');
+    });
+  }
 }
 
 export function validateOnline(o, path = 'online') {

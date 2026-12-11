@@ -27,7 +27,9 @@ export const slotKey = (player, pos) => `b${player}-${pos}`;
 /**
  * @param {object} cfg - public configuration (ui.animations, rules).
  * @param {object} hooks - { rerender() } called when a hidden slot or the discard pile must be
- *   shown again, and when the end-of-round pause is over.
+ *   shown again, and when the end-of-round pause is over; optional { sound(name, delayMs, gain) }
+ *   told which sound goes with each step of a move, in time with the animations (sounds also
+ *   work when animations are off: every delay is then 0).
  */
 export function createAnimator(cfg, hooks) {
   const opt = cfg.ui.animations;
@@ -81,7 +83,7 @@ export function createAnimator(cfg, hooks) {
   function update(view) {
     const before = prev;
     prev = view;
-    if (!view || !before || !enabled()) return;
+    if (!view || !before) return;
     if (before.round !== view.round) { cancelAll(); return; }
     const a = view.lastAction;
     if (!a || JSON.stringify(a) === JSON.stringify(before.lastAction)) return;
@@ -148,12 +150,49 @@ export function createAnimator(cfg, hooks) {
     }
 
     const end = sprites.reduce((m, s) => Math.max(m, s.start + s.dur), 0);
+    const holdEnd = ended ? end + opt.roundEndPauseMs : end; // when the score panel appears
+    emitSounds(before, view, a, sprites, end, holdEnd);
+    if (!enabled()) return; // sounds only
     const now = performance.now();
     for (const s of sprites) { s.planned = now; s.end = now + s.start + s.dur; }
     pending = sprites;
-    if (ended) holdUntil = now + end + opt.roundEndPauseMs;
+    if (ended) holdUntil = now + holdEnd;
     for (const tEnd of new Set(sprites.filter(s => s.hide !== false || s.toDiscard).map(s => s.end))) rerenderAt(tEnd);
     if (ended) rerenderAt(holdUntil);
+  }
+
+  /**
+   * Sounds of a move, timed on the planned sprites: the move itself, the cards turned over at
+   * the end of the round, removed columns, the end of the round or game, and the player's turn.
+   */
+  function emitSounds(before, view, a, sprites, end, holdEnd) {
+    if (!hooks.sound) return;
+    const list = [];
+    const ACTION_SOUND = { reveal: 'flip', draw: 'draw', takeDiscard: 'place', swapDrawn: 'place', discardDrawn: 'discard' };
+    if (ACTION_SOUND[a.type]) list.push([ACTION_SOUND[a.type], 0, 1]);
+    if (a.type === 'discardDrawn' && a.pos !== null) list.push(['flip', 0, 1]);
+    for (const s of sprites) {
+      if (s.kind === 'flip' && s.start > 0) list.push(['flip', s.start, cfg.ui.sounds.roundEndFlipGain]);
+    }
+    const clear = sprites.find(s => s.kind === 'clear');
+    if (clear) list.push(['clear', clear.start, 1]);
+    if (view.phase === 'roundOver') list.push(['roundEnd', holdEnd, 1]);
+    if (view.phase === 'gameOver') {
+      list.push([view.winner === view.you ? 'gameWin' : view.winner === -1 ? 'roundEnd' : 'gameLose', holdEnd, 1]);
+    }
+    const myTurnNow = view.phase === 'turn' && view.current === view.you;
+    const myTurnBefore = before.phase === 'turn' && before.current === view.you;
+    if (myTurnNow && !myTurnBefore) list.push(['yourTurn', end, 1]);
+
+    if (enabled()) {
+      for (const [name, delay, gain] of list) hooks.sound(name, delay, gain);
+    } else {
+      // No animation: everything happens at once, each sound is played only once
+      const seen = new Set();
+      for (const [name, , gain] of list) {
+        if (!seen.has(name)) { seen.add(name); hooks.sound(name, 0, gain); }
+      }
+    }
   }
 
   // ------------------------------------------------------------------ queries used by the view
