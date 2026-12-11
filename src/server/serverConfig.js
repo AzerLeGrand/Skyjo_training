@@ -1,5 +1,5 @@
 /**
- * Validation of the "server", "pseudo", "ui", "online" and "update" sections of the configuration.
+ * Validation of the "server", "pseudo", "ui", "online", "tv" and "update" sections of the configuration.
  */
 import { ConfigError } from '../shared/rulesConfig.js';
 
@@ -206,6 +206,24 @@ export function makePseudoValidator(p) {
 }
 
 /** "update" section: used by scripts/update.js only. */
+/**
+ * TV mode (big screen watching a room).
+ * @param {number} maxPlayers - online.maxPlayers, upper bound of defaultPlayers.
+ */
+export function validateTv(v, path = 'tv', maxPlayers = 8) {
+  req(v && typeof v === 'object', path, 'an object');
+  for (const k of ['enabled', 'phoneHidesOpponents', 'wakeLock', 'sounds']) {
+    req(typeof v[k] === 'boolean', `${path}.${k}`, 'true or false');
+  }
+  req(typeof v.path === 'string' && /^\/[A-Za-z0-9_-]+$/.test(v.path), `${path}.path`,
+    'a path like /tv (letters, digits, - and _ only)');
+  req(Number.isInteger(v.defaultPlayers) && v.defaultPlayers >= 2 && v.defaultPlayers <= maxPlayers,
+    `${path}.defaultPlayers`, `an integer between 2 and online.maxPlayers (${maxPlayers})`);
+  req(posInt(v.maxScreens), `${path}.maxScreens`, 'an integer >= 1');
+  req(posInt(v.boardsPerRow), `${path}.boardsPerRow`, 'an integer >= 1');
+  return { ...v };
+}
+
 export function validateUpdate(u, path = 'update') {
   req(u && typeof u === 'object', path, 'an object');
   req(typeof u.pm2Name === 'string' && u.pm2Name.length > 0, `${path}.pm2Name`, 'a pm2 process name');

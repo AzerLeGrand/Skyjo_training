@@ -5,10 +5,14 @@
  *                   | { type: 'ready' } | { type: 'leave' }
  *                   | { type: 'push', subscription } (null to stop) | { type: 'visibility', visible }
  *                   | { type: 'react', text }
+ *   Big screen (TV mode): { type: 'tvCreate', players } | { type: 'watch', code } | { type: 'leave' }
  * Server -> client: { type: 'joined', code, seat, token } | { type: 'state', ... }
  *                   | { type: 'reaction', text, from } (from: seat of the sender) | { type: 'error', code }
+ *   Big screen: { type: 'watching', code } | { type: 'state', seat: null, ... } | { type: 'reaction', ... }
+ *               | { type: 'closed' } (the room was deleted: every player left)
  * The server validates every action with the shared engine and sends each player
- * only its own view (no hidden card ever leaves the server).
+ * only its own view (no hidden card ever leaves the server). A big screen gets the public view
+ * and cannot send any game message.
  */
 import { WebSocketServer } from 'ws';
 import { RuleError } from '../shared/rules.js';
@@ -33,7 +37,25 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
   /** Send the new state to every phone, and a notification to a player who must act elsewhere. */
   function broadcast(room) {
     room.seats.forEach((s, seat) => { if (s && s.conn) send(s.conn, rooms.stateFor(room, seat)); });
+    if (room.watchers.size) {
+      const msg = rooms.stateForWatcher(room);
+      for (const w of room.watchers) send(w, msg);
+    }
     push.check(room);
+  }
+
+  /** The room was deleted (every player left): tell its screens. */
+  function closeScreens(room) {
+    for (const w of room.watchers) { w.room = null; send(w, { type: 'closed' }); }
+    room.watchers.clear();
+  }
+
+  /** TV mode: this connection becomes a big screen watching the room. */
+  function attachScreen(ws, room) {
+    ws.room = room;
+    ws.watcher = true;
+    send(ws, { type: 'watching', code: room.code });
+    broadcast(room);
   }
 
   // Quick reactions: only the texts listed in the configuration are relayed
@@ -50,7 +72,11 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
     ws.room.seats.forEach((s, seat) => {
       if (seat !== ws.seat && s && s.conn) send(s.conn, { type: 'reaction', text, from: ws.seat });
     });
+    for (const w of ws.room.watchers) send(w, { type: 'reaction', text, from: ws.seat });
   }
+
+  /** Messages that need a seat: a big screen cannot send them. */
+  const PLAYER_ONLY = new Set(['action', 'ready', 'push', 'visibility', 'react']);
 
   function attach(ws, res) {
     ws.room = res.room;
@@ -68,6 +94,7 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
       try { msg = JSON.parse(data); } catch { return send(ws, { type: 'error', code: 'badMessage' }); }
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return send(ws, { type: 'error', code: 'badMessage' });
       try {
+        if (ws.watcher && PLAYER_ONLY.has(msg.type)) throw new RoomError('screenCannotPlay');
         switch (msg.type) {
           case 'create':
             if (ws.room) throw new RoomError('alreadyInRoom');
@@ -81,6 +108,14 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
             if (ws.room) throw new RoomError('alreadyInRoom');
             if (typeof msg.token !== 'string') throw new RoomError('badToken');
             return attach(ws, rooms.resume(msg.code, msg.token, ws));
+          case 'tvCreate':
+            if (!cfg.tv.enabled) throw new RoomError('tvOff');
+            if (ws.room) throw new RoomError('alreadyInRoom');
+            return attachScreen(ws, rooms.createForTv(ws, msg.players));
+          case 'watch':
+            if (!cfg.tv.enabled) throw new RoomError('tvOff');
+            if (ws.room) throw new RoomError('alreadyInRoom');
+            return attachScreen(ws, rooms.watch(msg.code, ws));
           case 'action':
             if (!ws.room) throw new RoomError('notInRoom');
             rooms.act(ws.room, ws.seat, msg.action);
@@ -105,7 +140,9 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
             const room = ws.room;
             if (room) {
               ws.room = null; // the close below must not count as a disconnection
-              if (rooms.leave(room, ws.seat)) broadcast(room);
+              if (ws.watcher) { rooms.unwatch(room, ws); broadcast(room); }
+              else if (rooms.leave(room, ws.seat)) broadcast(room);
+              else closeScreens(room);
             }
             return ws.close();
           }
@@ -120,7 +157,10 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
     });
 
     ws.on('close', () => {
-      if (ws.room && !ws.replaced) {
+      if (ws.room && ws.watcher) {
+        rooms.unwatch(ws.room, ws);
+        broadcast(ws.room);
+      } else if (ws.room && !ws.replaced) {
         rooms.disconnect(ws.room, ws.seat, ws);
         broadcast(ws.room);
       }

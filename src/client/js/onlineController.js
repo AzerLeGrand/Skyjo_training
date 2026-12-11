@@ -77,6 +77,7 @@ export function createOnlineController(cfg, opts) {
         // The server records the game (and its achievements) before sending the final state
         const wasOver = !!(state && state.view && state.view.phase === 'gameOver');
         state = msg;
+        showTvMode();
         if (!wasOver && msg.view && msg.view.phase === 'gameOver') announceAchievements(cfg, msg.names[msg.seat], cfg.achievements.toastDelayMs);
         opts.onChange();
       } else if (msg.type === 'error') {
@@ -98,6 +99,15 @@ export function createOnlineController(cfg, opts) {
       scheduleReconnect();
     };
     socket.onerror = () => { /* onclose follows and handles the retry */ };
+  }
+
+  /**
+   * TV mode: while a big screen watches the room, the phone is a controller and shows only its
+   * own board (body class tv-watching, see app.css). Option tv.phoneHidesOpponents.
+   */
+  function showTvMode() {
+    const on = !destroyed && !!(cfg.tv && cfg.tv.phoneHidesOpponents && state && state.screens > 0);
+    document.body.classList.toggle('tv-watching', on);
   }
 
   /** Tell the server whether the game is on screen (no notification while it is). */
@@ -192,6 +202,7 @@ export function createOnlineController(cfg, opts) {
     },
     destroy() {
       destroyed = true;
+      showTvMode();
       clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisible);
       if (ws) { ws.onclose = null; ws.close(); }

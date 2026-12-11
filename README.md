@@ -11,6 +11,11 @@ Skyjo classique, pensé pour le téléphone :
 - **personnalisation** : avatar (emoji ou initiale), couleur et dos des cartes, mémorisés par pseudo
   sur le serveur et visibles par l'adversaire (`profile`).
 - **succès** à débloquer par pseudo (solo et en ligne), définis dans la section `achievements` de la config.
+- **mode TV** : sur la télé ou un ordinateur branché dessus, ouvrir `/tv` (réglable par `tv.path`). L'écran crée
+  un salon et affiche son code en grand ; chacun le rejoint depuis son téléphone. La TV montre toute la table
+  (plateaux, pioche, défausse, scores, réactions, animations) sans jamais une carte cachée et ne compte pas comme
+  joueur ; elle peut aussi regarder un salon créé sur un téléphone. Pendant qu'un écran regarde, chaque téléphone
+  n'affiche que son propre plateau (`tv.phoneHidesOpponents`). Réglages dans la section `tv` de la config.
 
 Interface en français, code et commentaires en anglais. Valeurs par défaut dans `config.default.yml` (versionné) ; réglages perso, facultatifs, dans `config.yml` (seulement les valeurs qui changent).
 
