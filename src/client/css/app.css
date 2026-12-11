@@ -27,6 +27,8 @@ button:disabled { opacity: .45; cursor: default; }
 
 /* Score bar */
 .scorebar { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.scorebar .bar-actions { display: flex; gap: 4px; }
+.scorebar .abandon { color: var(--muted); }
 .scorebar .tot { color: var(--ink); font-weight: 600; }
 
 /* Boards */
@@ -83,6 +85,9 @@ button.card { cursor: pointer; }
 .tools button { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font-size: 14px; }
 .advice { margin: 0; padding: 4px 8px; border-radius: 10px; background: #14306a; font-size: 13px; text-align: center; }
 .sheet { position: fixed; inset: 0; background: rgba(5, 6, 20, .6); display: flex; align-items: flex-end; z-index: 8; }
+.sheet-panel h3, .sheet-panel p { margin: 0; text-align: center; }
+.sheet-panel button { min-height: 50px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+.sheet-panel button.danger { background: var(--error); border-color: var(--error); color: #0d0f2a; font-weight: 700; }
 .sheet-panel { width: 100%; max-width: 560px; margin: 0 auto; background: var(--panel); border-radius: 16px 16px 0 0; padding: 12px 12px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
 .advice small { display: block; color: var(--muted); margin-top: 2px; }
 .counter { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }

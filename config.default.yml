@@ -183,6 +183,7 @@ pseudo:
 ui:
   aiStepDelayMs: 700       # pause between the AI's two steps (draw, then play), for readability; 0 = none
                            # (keep it above animations.moveMs so each move is seen to the end)
+  confirmAbandon: true     # solo: ask for confirmation before abandoning a game (an abandoned game is not counted in the stats)
   # Card animations (solo and online, both players' moves)
   animations:
     enabled: true
