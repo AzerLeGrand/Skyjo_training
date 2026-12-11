@@ -108,6 +108,11 @@ function showLobby() {
     autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false'
   });
   const err = h('p.error');
+  // Number of players of a new room: 2 to online.maxPlayers (the list is hidden when only 2 is allowed)
+  const max = cfg.online.maxPlayers || 2;
+  const players = h('select.players-select', { id: 'players' });
+  for (let n = 2; n <= max; n++) players.append(h('option', { value: String(n) }, t('playersOption', { n })));
+  const create = () => startOnline({ create: pseudo, players: Number(players.value) || 2 });
   const join = () => {
     const c = code.value.trim().toUpperCase();
     if (c.length !== cfg.online.codeLength) { err.textContent = t('codeInvalid', { n: cfg.online.codeLength }); return; }
@@ -116,7 +121,9 @@ function showLobby() {
   mount(root,
     h('section.home',
       h('h1', t('playOnline')),
-      h('button.primary', { type: 'button', on: { click: () => startOnline({ create: pseudo }) } }, t('createRoom')),
+      max > 2 ? h('label', { for: 'players' }, t('playersLabel')) : null,
+      max > 2 ? players : null,
+      h('button.primary', { type: 'button', on: { click: create } }, t('createRoom')),
       h('label', { for: 'code' }, t('codeLabel')), code, err,
       h('button', { type: 'button', on: { click: join } }, t('joinRoom')),
       h('button.link', { type: 'button', on: { click: showHome } }, t('back'))));
@@ -130,10 +137,15 @@ function startOnline(opts) {
     if (controller.waitingOpponent()) {
       view = null;
       const code = controller.code();
+      const total = controller.players();
+      // Room of more than 2 players: who is already there
+      const names = controller.seatNames().filter(Boolean);
+      const waiting = total > 2 ? t('waitingPlayers', { n: names.length || 1, total }) : t('waitingOpponent');
       mount(root, h('section.home',
-        code ? h('p.muted', t('shareCode')) : null,
+        code ? h('p.muted', t(total > 2 ? 'shareCodeMulti' : 'shareCode')) : null,
         code ? h('p.code', code) : null,
-        h('p.muted', controller.connected() ? t('waitingOpponent') : t('connecting')),
+        h('p.muted', controller.connected() ? waiting : t('connecting')),
+        total > 2 && names.length ? h('ul.lobby-list', names.map(n => h('li', n))) : null,
         pushBlock(renderOnline),
         h('button', { type: 'button', on: { click: () => { controller.leave(); showHome(); } } }, t('cancel'))));
       return;
@@ -287,10 +299,20 @@ async function showStats() {
   const solo = cfg.ai.levels.filter(l => data.solo[l.id]).map(l => [l.label, data.solo[l.id]]);
   for (const [id, a] of Object.entries(data.solo)) if (!cfg.ai.levels.some(l => l.id === id)) solo.push([levelLabel(id), a]);
   const onl = Object.entries(data.online).map(([name, a]) => [t('statsVs', { name }), a]);
+  // Online games with more than 2 players: one column, with the average place
+  const multiTable = () => {
+    if (!data.multi) return null;
+    const a = data.multi;
+    const rows = [['stGames', a.games], ['stWins', `${a.wins} (${pct(a.winRate)})`], ['stAvgRank', dec(a.avgRank)],
+      ['stAvgRound', dec(a.avgRoundScore)], ['stAvgBestOpp', dec(a.avgOppRoundScore)],
+      ['stClose', pct(a.closeRate)], ['stDoubled', pct(a.doubledRate)], ['stColumns', dec(a.columnsPerRound)]];
+    return [h('h2', t('statsMulti')), h('div.table-wrap', h('table.scores', rows.map(([k, v]) => h('tr', h('td', t(k)), h('td', v)))))];
+  };
   mount(root, h('section.home.stats',
     h('h1', t('statsTitle', { pseudo: data.pseudo })),
     table(t('statsSolo'), solo),
     table(t('statsOnline'), onl),
+    multiTable(),
     h('button.link', { type: 'button', on: { click: showHome } }, t('back'))));
 }
 

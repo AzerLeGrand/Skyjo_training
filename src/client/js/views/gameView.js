@@ -8,7 +8,9 @@
  *  - "drawn" step: tap one of your cards to swap the drawn card, or tap the discard pile
  *    then a hidden card to discard the drawn card and reveal that card.
  * Online: a "Réagir" button opens the quick reactions (cfg.online.reactions); a reaction
- * is shown for a moment over the board of the player who sent it, on both phones.
+ * is shown for a moment over the board of the player who sent it, on every phone.
+ * More than 2 players (online): the other boards are shown small in a grid, in turn order
+ * after this phone's player; the player to move is outlined; a tap enlarges a board.
  */
 import { h, mount } from '../dom.js';
 import { t } from '../i18n/fr.js';
@@ -39,10 +41,11 @@ export function createGameView(root, cfg, controller, nav) {
   let header = null;    // score bar of the last render: tells whether the game screen is still shown
   let reactSheet = false;     // online: reaction picker shown
   let lastReactAt = 0;        // online: time of the last reaction sent (client side of the anti-spam)
+  let zoomSeat = null;        // more than 2 players: seat whose board is shown enlarged
   const reactCfg = cfg.online && cfg.online.reactions;
   const reactionsOn = controller.mode === 'online' && !!reactCfg && reactCfg.enabled && typeof controller.react === 'function';
   // Online: reactions received from the other player are shown over their board
-  if (reactionsOn) controller.onReaction = (text) => showReaction('opp', text);
+  if (reactionsOn) controller.onReaction = (text, from) => showReaction(isMulti() && from !== null ? 'seat' + from : 'opp', text);
   const animator = createAnimator(cfg, {
     // Delayed re-render (end of an animation): only if the player has not left the game screen
     rerender: () => { if (header && header.isConnected) render(); },
@@ -55,18 +58,63 @@ export function createGameView(root, cfg, controller, nav) {
   // Solo: the AI waits for the animations of the previous move before playing
   controller.animationWait = () => animator.idle();
 
+  // ---------------------------------------------------------------- players (2 or more)
+
+  /** More than 2 players in the current game. */
+  function isMulti(view = controller.view()) { return !!view && view.boards.length > 2; }
+
+  /** Pseudo of a seat (the controller's names give [mine, opponent's] for 2 players). */
+  function seatName(view, p) {
+    if (p === view.you) return controller.names[0];
+    if (isMulti(view) && controller.seatNames) return controller.seatNames()[p] || t('opponent');
+    return controller.names[1];
+  }
+
+  /** Customization of a seat, or null. */
+  function seatProfile(view, p) {
+    if (isMulti(view) && controller.seatProfiles) {
+      const list = controller.seatProfiles();
+      return list ? list[p] : null;
+    }
+    const prof = profiles() || [null, null];
+    return p === view.you ? prof[0] : prof[1];
+  }
+
+  /** Name of a seat in its chosen colour. */
+  function coloredSeat(view, p) {
+    const el = h('span', seatName(view, p));
+    const prof = seatProfile(view, p);
+    if (prof) el.style.color = colorOf(cfg, prof);
+    return el;
+  }
+
+  /** The other seats, in turn order after this phone's player. */
+  function otherSeats(view) {
+    const n = view.boards.length;
+    const out = [];
+    for (let i = 1; i < n; i++) out.push((view.you + i) % n);
+    return out;
+  }
+
+  /** Names joined for a sentence: "A", "A et B", "A, B et C". */
+  function joinNames(list) {
+    return list.length <= 1 ? (list[0] || '') : `${list.slice(0, -1).join(', ')} ${t('and')} ${list[list.length - 1]}`;
+  }
+
   function describeAction(a, view) {
     if (!a) return '';
-    const sfx = a.player === view.you ? '_you' : '_opp';
+    // More than 2 players: the other players are named ("_name" texts)
+    const sfx = a.player === view.you ? '_you' : isMulti(view) ? '_name' : '_opp';
+    const name = seatName(view, a.player);
     const board = view.boards[a.player];
     switch (a.type) {
-      case 'reveal': return t('actReveal' + sfx, { v: board[a.pos].v });
-      case 'takeDiscard': return t('actTakeDiscard' + sfx, { card: a.card, replaced: a.replaced });
-      case 'draw': return t('actDraw' + sfx, { card: a.card });
-      case 'swapDrawn': return t('actSwapDrawn' + sfx, { card: a.card, replaced: a.replaced });
+      case 'reveal': return t('actReveal' + sfx, { v: board[a.pos].v, name });
+      case 'takeDiscard': return t('actTakeDiscard' + sfx, { card: a.card, replaced: a.replaced, name });
+      case 'draw': return t('actDraw' + sfx, { card: a.card, name });
+      case 'swapDrawn': return t('actSwapDrawn' + sfx, { card: a.card, replaced: a.replaced, name });
       case 'discardDrawn': return a.pos === null
-        ? t('actDiscardOnly' + sfx, { card: a.card })
-        : t('actDiscardDrawn' + sfx, { card: a.card, v: board[a.pos].v });
+        ? t('actDiscardOnly' + sfx, { card: a.card, name })
+        : t('actDiscardDrawn' + sfx, { card: a.card, v: board[a.pos].v, name });
       case 'stalled': return t('actStalled');
       default: return '';
     }
@@ -76,10 +124,12 @@ export function createGameView(root, cfg, controller, nav) {
     const me = view.you;
     if (view.phase === 'setup') {
       const left = cfg.rules.initialReveals - view.revealsDone[me];
-      return left > 0 ? t('setupYou', { n: left }) : t('setupWait');
+      return left > 0 ? t('setupYou', { n: left }) : t(isMulti(view) ? 'setupWaitMulti' : 'setupWait');
     }
     if (view.phase !== 'turn') return '';
-    if (view.current !== me || !controller.canAct()) return t('opponentTurn');
+    if (view.current !== me || !controller.canAct()) {
+      return isMulti(view) && view.current !== me ? t('playerTurn', { name: seatName(view, view.current) }) : t('opponentTurn');
+    }
     const top = view.discard[view.discard.length - 1];
     if (view.step === 'choose') return selection === 'discard' ? t('discardSelected', { v: top }) : t('chooseYou');
     if (view.step === 'drawn') return selection === 'discardDrawn' ? t('revealAfterDiscard') : t('drawnYou', { v: view.drawn });
@@ -155,7 +205,9 @@ export function createGameView(root, cfg, controller, nav) {
         canAbandon ? h('button.link.abandon', { type: 'button', on: { click: askAbandon } }, t('abandon')) : null,
         soundButton()),
       h('span.round', controller.mode === 'online' ? `${t('roundCode', { code: controller.code() })} · ${t('round', { n: view.round })}` : t('round', { n: view.round })),
-      h('span.tot', coloredName(0), ` ${view.totals[me]} · `, coloredName(1), ` ${view.totals[opp]}`));
+      // More than 2 players: each total is shown above its board
+      isMulti(view) ? h('span.tot', coloredName(0), ` ${view.totals[me]}`)
+        : h('span.tot', coloredName(0), ` ${view.totals[me]} · `, coloredName(1), ` ${view.totals[opp]}`));
   }
 
   /** Customization [mine, opponent's], or null when it is off. */
@@ -246,7 +298,8 @@ export function createGameView(root, cfg, controller, nav) {
   /** Online: button opening the reaction picker (disabled while one of the two players is offline). */
   function reactButton(extraClass = '') {
     if (!reactionsOn) return null;
-    const off = !controller.connected() || !controller.opponentConnected();
+    const others = controller.someoneConnected ? controller.someoneConnected() : controller.opponentConnected();
+    const off = !controller.connected() || !others;
     return h('button.react-btn' + extraClass, { type: 'button', disabled: off, on: { click: () => { reactSheet = true; render(); } } }, t('reactBtn'));
   }
 
@@ -293,14 +346,15 @@ export function createGameView(root, cfg, controller, nav) {
     const isEmoji = reactCfg.emojis.includes(text);
     const bubble = h('div.react-bubble' + (isEmoji ? '.emoji' : ''), { 'data-side': side }, text);
     // Centred over the sender's board; if the game screen is not shown, top or bottom of the screen
-    const anchor = header && header.isConnected ? root.querySelector(side === 'opp' ? '.player.opp' : '.player.me') : null;
+    const selector = side === 'opp' ? '.player.opp' : side === 'me' ? '.player.me' : `.opp-box[data-seat="${side.slice(4)}"]`;
+    const anchor = header && header.isConnected ? root.querySelector(selector) : null;
     if (anchor) {
       const r = anchor.getBoundingClientRect();
       bubble.style.left = `${r.left + r.width / 2}px`;
       bubble.style.top = `${r.top + r.height / 2}px`;
     } else {
       bubble.style.left = '50%';
-      bubble.style.top = side === 'opp' ? '25%' : '75%';
+      bubble.style.top = side === 'me' ? '75%' : '25%';
     }
     bubble.style.animationDuration = `${reactCfg.showMs}ms`;
     layer.append(bubble);
@@ -344,33 +398,59 @@ export function createGameView(root, cfg, controller, nav) {
       h('p.muted', t('reviewTotal', { cost: num(r.result.cost), moves: r.result.moves })));
   }
 
+  /**
+   * Score table of a round with more than 2 players: one row per player, lowest total first.
+   * A doubled round score is marked.
+   */
+  function multiScoreRows(view, last) {
+    const seats = view.boards.map((_, p) => p).sort((a, b) => last.totals[a] - last.totals[b] || a - b);
+    return [
+      h('tr', h('th', ''), h('th', t('scoreRound')), h('th', t('total'))),
+      ...seats.map(p => h('tr' + (p === view.you ? '.me-row' : ''),
+        h('td', coloredSeat(view, p)),
+        h('td', last.doubled === p ? t('doubledScore', { score: last.scores[p] }) : String(last.scores[p])),
+        h('td', last.totals[p])))
+    ];
+  }
+
+  /** End of game verdict: win, loss, draw (2 players) or shared win (more players). */
+  function verdictText(view) {
+    const me = view.you;
+    if (!isMulti(view) || !view.winners) return view.winner === -1 ? t('draw') : view.winner === me ? t('youWin') : t('youLose');
+    const w = view.winners;
+    if (w.includes(me)) return t(w.length > 1 ? 'youWinShared' : 'youWin');
+    const names = w.map(p => seatName(view, p));
+    return w.length > 1 ? t('winnersShared', { names: joinNames(names) }) : t('winnerIs', { name: names[0] });
+  }
+
   function roundOverlay(view) {
     const last = view.history[view.history.length - 1];
     if (!last) return null;
     const me = view.you, opp = 1 - me;
-    const sfx = (p) => (p === me ? '_you' : '_opp');
-    const rows = [
+    const multi = isMulti(view);
+    const sfx = (p) => (p === me ? '_you' : multi ? '_name' : '_opp');
+    const rows = multi ? multiScoreRows(view, last) : [
       h('tr', h('th', ''), h('th', controller.names[0]), h('th', controller.names[1])),
       h('tr', h('td', t('scoreRaw')), h('td', last.raw[me]), h('td', last.raw[opp])),
       h('tr', h('td', t('scoreRound')), h('td', last.scores[me]), h('td', last.scores[opp])),
       h('tr', h('td', t('total')), h('td', last.totals[me]), h('td', last.totals[opp]))
     ];
     const notes = [];
-    if (last.closer !== null) notes.push(h('p', t('closerNote' + sfx(last.closer))));
-    if (last.doubled !== null) notes.push(h('p.warn', t('doubledNote' + sfx(last.doubled))));
+    if (last.closer !== null) notes.push(h('p', t('closerNote' + sfx(last.closer), { name: seatName(view, last.closer) })));
+    if (last.doubled !== null) notes.push(h('p.warn', t('doubledNote' + sfx(last.doubled), { name: seatName(view, last.doubled) })));
     const over = view.phase === 'gameOver';
     let title = t('roundOver', { n: last.round });
     let verdict = null;
     if (over) {
       title = t('gameOver');
-      verdict = h('p.verdict', view.winner === -1 ? t('draw') : view.winner === me ? t('youWin') : t('youLose'));
+      verdict = h('p.verdict', verdictText(view));
     }
     const peekBtn = h('button', { type: 'button', on: { click: () => { peek = true; render(); } } }, t('seeBoards'));
     const actions = over
       ? [peekBtn, h('button.primary', { type: 'button', on: { click: nav.playAgain } }, t('playAgain')),
          h('button', { type: 'button', on: { click: nav.home } }, t('home'))]
       : [peekBtn, h('button.primary', { type: 'button', on: { click: () => { peek = false; tryNext(); } } }, t('nextRound'))];
-    if (controller.waitingReady && controller.waitingReady()) actions[actions.length - (over ? 2 : 1)] = h('button', { type: 'button', disabled: true }, t('waitingReady'));
+    if (controller.waitingReady && controller.waitingReady()) actions[actions.length - (over ? 2 : 1)] = h('button', { type: 'button', disabled: true }, t(multi ? 'waitingOthers' : 'waitingReady'));
     if (over && controller.mode === 'online') return onlineGameOver(title, verdict, rows, notes, peekBtn);
     const react = reactButton();
     if (react) actions.push(react);
@@ -381,6 +461,12 @@ export function createGameView(root, cfg, controller, nav) {
   function seriesLine() {
     const s = controller.series && controller.series();
     if (!s) return null;
+    const view = controller.view();
+    if (isMulti(view) && s.wins) {
+      // More than 2 players: games won by each player, this phone's player first
+      const list = [view.you, ...otherSeats(view)].map(p => `${seatName(view, p)} ${s.wins[p]}`).join(' · ');
+      return h('p.series', t('seriesMulti', { list }));
+    }
     const draws = s.draws ? t('seriesDraws', { n: s.draws, s: s.draws > 1 ? 's' : '' }) : '';
     return h('p.series', t('series', { me: controller.names[0], a: s.me, opp: controller.names[1], b: s.opp }) + draws);
   }
@@ -390,17 +476,24 @@ export function createGameView(root, cfg, controller, nav) {
    * Shows whether the opponent already asked for a rematch, or left.
    */
   function onlineGameOver(title, verdict, rows, notes, peekBtn) {
-    const opp = controller.names[1];
+    const view = controller.view();
+    const multi = isMulti(view);
+    const others = multi ? otherSeats(view) : [];
+    // 2 players: the opponent's name; more: the names of the players concerned
+    const leftNames = others.filter(p => controller.seatLeft(p)).map(p => seatName(view, p));
+    const readyNames = others.filter(p => controller.seatReady(p)).map(p => seatName(view, p));
+    const opp = multi ? joinNames(leftNames) : controller.names[1];
     const left = controller.opponentLeft();
     let info = null;
     let rematchBtn;
     if (left) {
-      info = h('p.warn', t('opponentLeft', { name: opp }));
+      info = h('p.warn', t(multi && leftNames.length > 1 ? 'playersLeft' : 'opponentLeft', { name: opp }));
       rematchBtn = null;
     } else if (controller.waitingReady()) {
-      rematchBtn = h('button', { type: 'button', disabled: true }, t('rematchWaiting', { name: opp }));
+      rematchBtn = h('button', { type: 'button', disabled: true }, multi ? t('waitingOthers') : t('rematchWaiting', { name: opp }));
     } else {
-      if (controller.opponentReady()) info = h('p.rematch-offer', t('rematchOffered', { name: opp }));
+      if (multi && readyNames.length) info = h('p.rematch-offer', t('rematchOfferedMulti', { names: joinNames(readyNames) }));
+      else if (!multi && controller.opponentReady()) info = h('p.rematch-offer', t('rematchOffered', { name: opp }));
       rematchBtn = h('button.primary', { type: 'button', on: { click: () => { peek = false; tryNext(); } } }, t('rematch'));
     }
     const leaveBtn = h('button', { type: 'button', on: { click: nav.leave } }, t('leaveRoom'));
@@ -413,9 +506,13 @@ export function createGameView(root, cfg, controller, nav) {
     const view = controller.view();
     animator.update(view);
     const me = view.you, opp = 1 - me;
+    const multi = isMulti(view);
     if (view.phase !== 'turn') selection = null;
     let lastTurn = null;
-    if (view.phase === 'turn' && view.closer !== null) lastTurn = view.closer === me ? t('lastTurnOpp') : t('lastTurnYou');
+    if (view.phase === 'turn' && view.closer !== null) {
+      if (!multi) lastTurn = view.closer === me ? t('lastTurnOpp') : t('lastTurnYou');
+      else lastTurn = view.closer === me ? t('lastTurnOthers') : t('lastTurnName', { name: seatName(view, view.closer) });
+    }
     const ended = view.phase === 'roundOver' || view.phase === 'gameOver';
     const online = controller.mode === 'online';
     // End of round: the score panel waits until the last cards have been turned over
@@ -426,9 +523,10 @@ export function createGameView(root, cfg, controller, nav) {
     mount(root,
       header,
       online && !controller.connected() ? h('p.banner', t('offlineBanner')) : null,
-      online && controller.connected() && !controller.opponentConnected() && !controller.opponentLeft() ? h('p.banner', t('oppOfflineBanner')) : null,
+      online && controller.connected() && !controller.opponentConnected() && !controller.opponentLeft() ? offlineBanner(view) : null,
       // Each board shows its owner's avatar, colour and card back
-      applyBack(h('section.player.opp', h('h3.name-tag', nameTag(cfg, controller.names[1], prof[1])), boardEl(cfg, view.boards[opp], boardOpts(opp))), cfg, prof[1]),
+      multi ? othersGrid(view, boardOpts)
+        : applyBack(h('section.player.opp', h('h3.name-tag', nameTag(cfg, controller.names[1], prof[1])), boardEl(cfg, view.boards[opp], boardOpts(opp))), cfg, prof[1]),
       piles(view),
       ended && peek
         ? h('button.primary.peek', { type: 'button', on: { click: () => { peek = false; render(); } } }, t('seeScores'))
@@ -445,9 +543,61 @@ export function createGameView(root, cfg, controller, nav) {
       }), h('div.me-name', h('h3.name-tag', nameTag(cfg, controller.names[0], prof[0])), reactButton('.react-inline'))), cfg, prof[0]),
       counterPanel(view),
       abandonPanel(),
+      zoomPanel(view),
       reactPanel(),
       showOverlay ? roundOverlay(view) : null);
     animator.play(root);
+  }
+
+  /** "The opponent is offline" banner; more than 2 players: who is offline. */
+  function offlineBanner(view) {
+    if (!isMulti(view)) return h('p.banner', t('oppOfflineBanner'));
+    const names = otherSeats(view).filter(p => !controller.seatConnected(p)).map(p => seatName(view, p));
+    return h('p.banner', t(names.length > 1 ? 'playersOfflineBanner' : 'playerOfflineBanner', { name: joinNames(names) }));
+  }
+
+  /** True when a seat must act now (its turn, or initial reveals not done). */
+  function mustAct(view, p) {
+    if (view.phase === 'setup') return view.revealsDone[p] < cfg.rules.initialReveals;
+    return view.phase === 'turn' && view.current === p;
+  }
+
+  /**
+   * More than 2 players: the other boards, small, in a grid (turn order after this phone's
+   * player). Each box shows the name, the total and the board; a tap enlarges the board.
+   */
+  function othersGrid(view, boardOpts) {
+    const seats = otherSeats(view);
+    // Up to 3 boards side by side, otherwise two rows
+    const perRow = seats.length <= 3 ? seats.length : Math.ceil(seats.length / 2);
+    const grid = h('section.opps');
+    grid.style.setProperty('--per-row', perRow);
+    grid.style.setProperty('--cols', cfg.rules.columns);
+    for (const p of seats) {
+      const prof = seatProfile(view, p);
+      const away = controller.mode === 'online' && (controller.seatLeft(p) || !controller.seatConnected(p));
+      const box = h('div.opp-box' + (mustAct(view, p) ? '.active' : '') + (away ? '.away' : ''), {
+        'data-seat': p, role: 'button', tabindex: '0', 'aria-label': t('zoomBoard', { name: seatName(view, p) }),
+        on: { click: () => { zoomSeat = p; render(); } }
+      },
+      h('div.opp-head', h('span.name-tag', nameTag(cfg, seatName(view, p), prof)), h('b.opp-total', String(view.totals[p]))),
+      boardEl(cfg, view.boards[p], boardOpts(p)));
+      grid.append(applyBack(box, cfg, prof));
+    }
+    return grid;
+  }
+
+  /** More than 2 players: one board enlarged (tap anywhere to close). */
+  function zoomPanel(view) {
+    if (zoomSeat === null || !isMulti(view) || zoomSeat >= view.boards.length) return null;
+    const p = zoomSeat;
+    const close = () => { zoomSeat = null; render(); };
+    const prof = seatProfile(view, p);
+    return h('div.sheet.zoom-sheet', { role: 'dialog', 'aria-modal': 'true', on: { click: close } },
+      applyBack(h('div.sheet-panel.player.zoom',
+        h('h3.name-tag', nameTag(cfg, seatName(view, p), prof), ` · ${t('total')} ${view.totals[p]}`),
+        boardEl(cfg, view.boards[p]),
+        h('button', { type: 'button' }, t('close'))), cfg, prof));
   }
 
   /** Show an error coming from outside an action (e.g. a server answer). */

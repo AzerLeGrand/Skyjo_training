@@ -174,3 +174,23 @@ button.card { cursor: pointer; }
 .home .pick-backs button { min-height: 0; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; }
 .home .pick-backs button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--accent); border-color: var(--accent); }
 .pick-backs .card { width: 44px; border-radius: 6px; }
+
+/* More than 2 players (online): the other boards, small, in a grid; a tap enlarges one */
+.home select { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.lobby-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.lobby-list li { padding: 4px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
+.opps { display: grid; grid-template-columns: repeat(var(--per-row), minmax(0, 1fr)); gap: 6px;
+  /* card width: box width minus its padding and the gaps between columns, never above the 2-player size */
+  --cw-mini: min(var(--cw-opp), calc(((min(100vw, 560px) - 20px - (var(--per-row) - 1) * 6px) / var(--per-row) - 10px - (var(--cols) - 1) * 2px) / var(--cols))); }
+.opp-box { border: 1px solid var(--line); border-radius: 10px; padding: 4px; cursor: pointer; min-width: 0; }
+.opp-box.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.opp-box.away { opacity: .55; }
+.opp-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); margin-bottom: 2px; min-width: 0; }
+.opp-head .name-tag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.opp-total { color: var(--ink); }
+.opp-box .board.theirs { grid-template-columns: repeat(var(--cols), var(--cw-mini)); gap: 2px; }
+.opp-box .board.theirs .card { width: var(--cw-mini); font-size: calc(var(--cw-mini) * 0.45); border-radius: 4px; border-width: 1px; }
+.zoom-sheet { z-index: 11; }
+.zoom .board.theirs { grid-template-columns: repeat(var(--cols), var(--cw)); gap: 6px; }
+.zoom .board.theirs .card { width: var(--cw); font-size: calc(var(--cw) * 0.42); border-radius: 10px; border-width: 2px; }
+.scores tr.me-row td { font-weight: 700; }

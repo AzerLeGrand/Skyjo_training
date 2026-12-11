@@ -129,7 +129,8 @@ export function createAnimator(cfg, hooks) {
     const ended = view.phase === 'roundOver' || view.phase === 'gameOver';
     if (ended) {
       let i = 0;
-      for (const pl of [view.you, 1 - view.you]) {
+      // This phone's player first, then the others in seat order
+      for (const pl of [view.you, ...view.boards.map((_, i) => i).filter(i => i !== view.you)]) {
         before.boards[pl].forEach((s, pos) => {
           if (s.up || s.gone || (pl === p && pos === actionPos)) return;
           sprites.push({ kind: 'flip', key: slotKey(pl, pos), v: view.boards[pl][pos].v, start: t + i * opt.revealStaggerMs, dur: opt.flipMs });
@@ -140,7 +141,7 @@ export function createAnimator(cfg, hooks) {
     }
 
     // Removed columns: a short pulse, then the cards go onto the discard pile.
-    for (const pl of [0, 1]) {
+    for (let pl = 0; pl < view.boards.length; pl++) {
       view.boards[pl].forEach((s, pos) => {
         if (!s.gone || before.boards[pl][pos].gone) return;
         // Visible before the move (and not covered by another sprite): shown during the wait.

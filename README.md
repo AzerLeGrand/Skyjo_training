@@ -1,9 +1,10 @@
 # Skyjo en ligne
 
-Skyjo classique à deux joueurs, pensé pour le téléphone :
+Skyjo classique, pensé pour le téléphone :
 - **solo** contre l'IA, entièrement dans le navigateur, avec les aides à l'entraînement
   (conseil, revue de fin de manche, compteur de cartes, statistiques) ;
-- **en ligne** à deux, avec un code de salon court, sans compte. Le serveur garde la partie,
+- **en ligne** de 2 à 8 joueurs (règle officielle, maximum réglable par `online.maxPlayers`), avec un code
+  de salon court, sans compte. Le créateur choisit le nombre de joueurs, la partie démarre quand le salon est plein. Le serveur garde la partie,
   vérifie chaque coup et n'envoie jamais une carte cachée à l'adversaire ;
   bouton « Réagir » pour envoyer un emoji ou une phrase courte prédéfinis (`online.reactions`) ;
   revanche en un clic dans le même salon, avec le score de la série (`online.showSeries`) ;
