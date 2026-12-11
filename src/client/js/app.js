@@ -23,6 +23,11 @@ function pseudoValid(p) {
   return len >= minLength && len <= maxLength && new RegExp(pattern, 'u').test(p);
 }
 
+/** True when the app runs from its home screen icon (installed PWA). */
+function isInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+
 function stopCurrent() {
   if (current) current.destroy();
   current = null;
@@ -59,7 +64,8 @@ function showHome() {
       seat ? h('button.primary', { type: 'button', on: { click: withPseudo(() => startOnline({ resume: seat })) } }, t('resumeOnline', { code: seat.code })) : null,
       seat ? h('button.link', { type: 'button', on: { click: () => { store.setOnlineSeat(null); showHome(); } } }, t('forgetOnline')) : null,
       h('button', { type: 'button', on: { click: withPseudo(showLobby) } }, t('playOnline')),
-      h('button', { type: 'button', on: { click: withPseudo(showStats) } }, t('statsBtn'))));
+      h('button', { type: 'button', on: { click: withPseudo(showStats) } }, t('statsBtn')),
+      isInstalled() ? null : h('p.muted.small', t('installHint'))));
 }
 
 function showLevels() {
@@ -198,6 +204,11 @@ async function boot() {
   }
   showHome();
   flushPendingStats();
+}
+
+// Service worker: needed to install the app and to receive notifications. No offline cache.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('Service worker not registered:', err));
 }
 
 window.addEventListener('error', (e) => alertBox(t('err_generic', { msg: e.message })));

@@ -192,6 +192,16 @@ ui:
     - { max: 8, cls: mid }
     - { max: 12, cls: high }
 
+# ------------------------------------------------------------------ installable app (PWA)
+# Description of the app when it is added to the phone's home screen (manifest file).
+pwa:
+  name: Skyjo
+  shortName: Skyjo           # text under the icon
+  description: Skyjo à deux, contre l'IA ou en ligne
+  themeColor: "#0d0f2a"      # status bar colour (Android)
+  backgroundColor: "#0d0f2a" # splash screen while the app starts
+  orientation: portrait      # portrait | landscape | any
+
 # ------------------------------------------------------------------ online play
 online:
   wsPath: /ws              # WebSocket address (nginx must forward it with the Upgrade headers)

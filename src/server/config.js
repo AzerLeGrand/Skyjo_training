@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 import { validateRules, ConfigError } from '../shared/rulesConfig.js';
 import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
-import { validateServer, validatePseudo, validateUi, validateOnline } from './serverConfig.js';
+import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa } from './serverConfig.js';
 
 export { ConfigError };
 
@@ -48,7 +48,8 @@ export function loadConfig(file = configPath()) {
     server: validateServer(data.server),
     pseudo: validatePseudo(data.pseudo),
     ui: validateUi(data.ui),
-    online: validateOnline(data.online)
+    online: validateOnline(data.online),
+    pwa: validatePwa(data.pwa)
   });
 }
 
