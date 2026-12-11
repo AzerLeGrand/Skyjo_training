@@ -188,7 +188,8 @@ online:
   codeAlphabet: "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
   codeAttempts: 50         # tries to find a free code
   tokenBytes: 18           # size of the random seat token kept by each phone
-  roomExpiryMs: 300000     # a room is deleted 5 min after its last player disconnected
+  roomExpiryMs: 604800000  # a room is deleted 7 days after its last player disconnected (max 2147483647)
+  roomsFile: data/rooms.json   # rooms are saved here: games survive a server restart
   maxRooms: 50
   maxMessageBytes: 4096
   pingIntervalMs: 25000    # detects phones that went to sleep without closing the connection
