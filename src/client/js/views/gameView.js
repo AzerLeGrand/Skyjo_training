@@ -20,7 +20,7 @@ import { createAnimator, slotKey } from '../animations.js';
  * @param {HTMLElement} root
  * @param {object} cfg - public configuration.
  * @param {object} controller
- * @param {object} nav - { home(), playAgain() }
+ * @param {object} nav - { home(), playAgain(), leave() (online: leave the room for good) }
  */
 export function createGameView(root, cfg, controller, nav) {
   let selection = null; // null | 'discard' (take discard) | 'discardDrawn' (throw drawn card)
@@ -332,9 +332,42 @@ export function createGameView(root, cfg, controller, nav) {
          h('button', { type: 'button', on: { click: nav.home } }, t('home'))]
       : [peekBtn, h('button.primary', { type: 'button', on: { click: () => { peek = false; tryNext(); } } }, t('nextRound'))];
     if (controller.waitingReady && controller.waitingReady()) actions[actions.length - (over ? 2 : 1)] = h('button', { type: 'button', disabled: true }, t('waitingReady'));
+    if (over && controller.mode === 'online') return onlineGameOver(title, verdict, rows, notes, peekBtn);
     const react = reactButton();
     if (react) actions.push(react);
     return h('div.overlay', h('div.panel', h('h2', title), verdict, h('table.scores', rows), notes, reviewSection(), h('div.actions', actions)));
+  }
+
+  /** Series score line of an online room (rematches), or null. */
+  function seriesLine() {
+    const s = controller.series && controller.series();
+    if (!s) return null;
+    const draws = s.draws ? t('seriesDraws', { n: s.draws, s: s.draws > 1 ? 's' : '' }) : '';
+    return h('p.series', t('series', { me: controller.names[0], a: s.me, opp: controller.names[1], b: s.opp }) + draws);
+  }
+
+  /**
+   * End of an online game: rematch in the same room (both players accept), or leave the room.
+   * Shows whether the opponent already asked for a rematch, or left.
+   */
+  function onlineGameOver(title, verdict, rows, notes, peekBtn) {
+    const opp = controller.names[1];
+    const left = controller.opponentLeft();
+    let info = null;
+    let rematchBtn;
+    if (left) {
+      info = h('p.warn', t('opponentLeft', { name: opp }));
+      rematchBtn = null;
+    } else if (controller.waitingReady()) {
+      rematchBtn = h('button', { type: 'button', disabled: true }, t('rematchWaiting', { name: opp }));
+    } else {
+      if (controller.opponentReady()) info = h('p.rematch-offer', t('rematchOffered', { name: opp }));
+      rematchBtn = h('button.primary', { type: 'button', on: { click: () => { peek = false; tryNext(); } } }, t('rematch'));
+    }
+    const leaveBtn = h('button', { type: 'button', on: { click: nav.leave } }, t('leaveRoom'));
+    const homeBtn = left ? null : h('button.link', { type: 'button', on: { click: nav.home } }, t('home'));
+    return h('div.overlay', h('div.panel', h('h2', title), verdict, seriesLine(), h('table.scores', rows), notes, info,
+      h('div.actions', peekBtn, rematchBtn, left ? null : reactButton(), leaveBtn, homeBtn)));
   }
 
   function render() {
@@ -353,7 +386,7 @@ export function createGameView(root, cfg, controller, nav) {
     mount(root,
       header,
       online && !controller.connected() ? h('p.banner', t('offlineBanner')) : null,
-      online && controller.connected() && !controller.opponentConnected() ? h('p.banner', t('oppOfflineBanner')) : null,
+      online && controller.connected() && !controller.opponentConnected() && !controller.opponentLeft() ? h('p.banner', t('oppOfflineBanner')) : null,
       h('section.player.opp', h('h3', controller.names[1]), boardEl(cfg, view.boards[opp], boardOpts(opp))),
       piles(view),
       ended && peek

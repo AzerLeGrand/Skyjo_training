@@ -70,6 +70,7 @@ export function validateOnline(o, path = 'online') {
   req(posInt(o.pingIntervalMs), `${path}.pingIntervalMs`, 'an integer >= 1 (milliseconds)');
   req(Array.isArray(o.reconnectDelaysMs) && o.reconnectDelaysMs.length > 0 && o.reconnectDelaysMs.every(posInt),
     `${path}.reconnectDelaysMs`, 'a non-empty list of positive integers');
+  req(typeof o.showSeries === 'boolean', `${path}.showSeries`, 'true or false');
   return { ...o, reconnectDelaysMs: o.reconnectDelaysMs.slice(), reactions: validateReactions(o.reactions, `${path}.reactions`) };
 }
 
