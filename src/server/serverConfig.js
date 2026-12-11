@@ -40,6 +40,14 @@ export function validateUi(u, path = 'ui') {
     req(typeof c.cls === 'string' && /^[a-z0-9-]+$/.test(c.cls), `${path}.cardColors[${i}].cls`, 'a CSS class suffix');
     prev = c.max;
   });
+  const a = u.animations;
+  const ap = `${path}.animations`;
+  req(a && typeof a === 'object', ap, 'an object');
+  req(typeof a.enabled === 'boolean', `${ap}.enabled`, 'a boolean');
+  req(typeof a.respectReducedMotion === 'boolean', `${ap}.respectReducedMotion`, 'a boolean');
+  for (const k of ['flipMs', 'moveMs', 'clearMs']) req(posInt(a[k]), `${ap}.${k}`, 'an integer >= 1 (milliseconds)');
+  for (const k of ['revealStaggerMs', 'roundEndPauseMs']) req(nonNegInt(a[k]), `${ap}.${k}`, 'an integer >= 0 (milliseconds)');
+  req(typeof a.easing === 'string' && /^[a-z0-9(),.\s-]+$/.test(a.easing), `${ap}.easing`, 'a CSS easing (e.g. ease-out)');
   return JSON.parse(JSON.stringify(u));
 }
 

@@ -173,6 +173,17 @@ pseudo:
 # ------------------------------------------------------------------ interface
 ui:
   aiStepDelayMs: 700       # pause between the AI's two steps (draw, then play), for readability; 0 = none
+                           # (keep it above animations.moveMs so each move is seen to the end)
+  # Card animations (solo and online, both players' moves)
+  animations:
+    enabled: true
+    respectReducedMotion: true  # no animation when the phone asks for reduced motion
+    flipMs: 300            # a card turned face up
+    moveMs: 350            # a card moving between the piles and a board
+    clearMs: 550           # a removed column: short pulse, then the cards go to the discard pile
+    revealStaggerMs: 60    # end of round: gap between two hidden cards turned over
+    roundEndPauseMs: 700   # end of round: pause after the last animation before the score panel
+    easing: ease-out       # CSS easing of every animation
   # Card colour by value: first entry whose max is >= the value (CSS classes card-<cls>)
   cardColors:
     - { max: -1, cls: neg }

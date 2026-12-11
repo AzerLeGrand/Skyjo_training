@@ -12,6 +12,7 @@ import { h, mount } from '../dom.js';
 import { t } from '../i18n/fr.js';
 import { cardEl, boardEl, colorClass } from '../render.js';
 import { counterData, reviewLines } from '../aids.js';
+import { createAnimator, slotKey } from '../animations.js';
 
 /**
  * @param {HTMLElement} root
@@ -24,6 +25,13 @@ export function createGameView(root, cfg, controller, nav) {
   let message = null;   // transient error message
   let peek = false;     // end of round: overlay hidden to look at the boards
   let showCounter = false;
+  let header = null;    // score bar of the last render: tells whether the game screen is still shown
+  const animator = createAnimator(cfg, {
+    // Delayed re-render (end of an animation): only if the player has not left the game screen
+    rerender: () => { if (header && header.isConnected) render(); }
+  });
+  // Solo: the AI waits for the animations of the previous move before playing
+  controller.animationWait = () => animator.idle();
 
   function describeAction(a, view) {
     if (!a) return '';
@@ -125,23 +133,28 @@ export function createGameView(root, cfg, controller, nav) {
 
   function piles(view) {
     const myMove = view.phase === 'turn' && view.current === view.you && controller.canAct();
-    const top = view.discard.length ? { v: view.discard[view.discard.length - 1], up: true, gone: false } : null;
+    const shown = animator.discardShown(view.discard); // cards still flying to the pile are not on it yet
+    const top = shown.length ? { v: shown[shown.length - 1], up: true, gone: false } : null;
     const deckBtn = cardEl(cfg, view.deckSize > 0 || view.discard.length > 1 ? { v: null, up: false, gone: false } : null, {
       label: t('deck'),
+      animKey: 'deck',
       onTap: myMove && view.step === 'choose' ? onDeck : undefined,
       highlight: myMove && view.step === 'choose' && !selection
     });
     const discardBtn = cardEl(cfg, top, {
       label: t('discard'),
+      animKey: 'discard',
       onTap: myMove ? onDiscard : undefined,
       selected: !!selection,
       highlight: myMove && !selection
     });
-    const drawn = view.drawn !== null ? cardEl(cfg, { v: view.drawn, up: true, gone: false }, { label: t('drawn'), extra: 'drawn' }) : null;
+    const drawn = view.drawn !== null
+      ? cardEl(cfg, { v: view.drawn, up: true, gone: false }, { label: t('drawn'), extra: 'drawn', animKey: 'drawn', hidden: animator.hidden('drawn') })
+      : null;
     return h('section.piles',
       h('div.pile', deckBtn, h('small', t('cardsLeft', { n: view.deckSize }))),
       h('div.pile', discardBtn, h('small', t('discard'))),
-      h('div.pile.drawn-slot', drawn || h('div.card.card-placeholder'), h('small', drawn ? t('drawn') : '')),
+      h('div.pile.drawn-slot', drawn || h('div.card.card-placeholder', { 'data-anim': 'drawn' }), h('small' + (drawn ? '' : '.anim-hidden'), t('drawn'))),
       tools(view));
   }
 
@@ -223,17 +236,22 @@ export function createGameView(root, cfg, controller, nav) {
 
   function render() {
     const view = controller.view();
+    animator.update(view);
     const me = view.you, opp = 1 - me;
     if (view.phase !== 'turn') selection = null;
     let lastTurn = null;
     if (view.phase === 'turn' && view.closer !== null) lastTurn = view.closer === me ? t('lastTurnOpp') : t('lastTurnYou');
     const ended = view.phase === 'roundOver' || view.phase === 'gameOver';
     const online = controller.mode === 'online';
+    // End of round: the score panel waits until the last cards have been turned over
+    const showOverlay = ended && !peek && !animator.holding();
+    const boardOpts = (p) => ({ animKey: (pos) => slotKey(p, pos), isHidden: (pos) => animator.hidden(slotKey(p, pos)) });
+    header = scoreBar(view);
     mount(root,
-      scoreBar(view),
+      header,
       online && !controller.connected() ? h('p.banner', t('offlineBanner')) : null,
       online && controller.connected() && !controller.opponentConnected() ? h('p.banner', t('oppOfflineBanner')) : null,
-      h('section.player.opp', h('h3', controller.names[1]), boardEl(cfg, view.boards[opp])),
+      h('section.player.opp', h('h3', controller.names[1]), boardEl(cfg, view.boards[opp], boardOpts(opp))),
       piles(view),
       ended && peek
         ? h('button.primary.peek', { type: 'button', on: { click: () => { peek = false; render(); } } }, t('seeScores'))
@@ -245,10 +263,12 @@ export function createGameView(root, cfg, controller, nav) {
         onTap: ended ? undefined : onMySlot,
         isTappable: (pos) => myTappable(view, pos),
         markPos: advisedPos(),
-        highlightTappable: true
+        highlightTappable: true,
+        ...boardOpts(me)
       }), h('h3', controller.names[0])),
       counterPanel(view),
-      ended && !peek ? roundOverlay(view) : null);
+      showOverlay ? roundOverlay(view) : null);
+    animator.play(root);
   }
 
   /** Show an error coming from outside an action (e.g. a server answer). */
