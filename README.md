@@ -4,7 +4,8 @@ Skyjo classique à deux joueurs, pensé pour le téléphone :
 - **solo** contre l'IA, entièrement dans le navigateur, avec les aides à l'entraînement
   (conseil, revue de fin de manche, compteur de cartes, statistiques) ;
 - **en ligne** à deux, avec un code de salon court, sans compte. Le serveur garde la partie,
-  vérifie chaque coup et n'envoie jamais une carte cachée à l'adversaire.
+  vérifie chaque coup et n'envoie jamais une carte cachée à l'adversaire ;
+  bouton « Réagir » pour envoyer un emoji ou une phrase courte prédéfinis (`online.reactions`).
 
 Interface en français, code et commentaires en anglais. Valeurs par défaut dans `config.default.yml` (versionné) ; réglages perso, facultatifs, dans `config.yml` (seulement les valeurs qui changent).
 

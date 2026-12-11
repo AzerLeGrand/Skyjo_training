@@ -117,6 +117,11 @@ export function publicConfig(cfg) {
     },
     pseudo: cfg.pseudo,
     ui: cfg.ui,
-    online: { wsPath: cfg.online.wsPath, codeLength: cfg.online.codeLength, reconnectDelaysMs: cfg.online.reconnectDelaysMs }
+    online: {
+      wsPath: cfg.online.wsPath,
+      codeLength: cfg.online.codeLength,
+      reconnectDelaysMs: cfg.online.reconnectDelaysMs,
+      reactions: cfg.online.reactions
+    }
   };
 }

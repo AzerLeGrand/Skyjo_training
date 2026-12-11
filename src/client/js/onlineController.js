@@ -4,6 +4,8 @@
  * change) with the seat token saved in localStorage.
  *
  * Same interface as the solo controller: view(), act(), nextRound(), canAct(), names, destroy().
+ * Online only: react(text) sends a quick reaction; the game view sets onReaction(text) to show
+ * the ones received from the other player.
  */
 import { store } from './store.js';
 import { t } from './i18n/fr.js';
@@ -66,6 +68,8 @@ export function createOnlineController(cfg, opts) {
         store.setOnlineSeat(seatInfo);
         sendVisibility();
         sharePush();
+      } else if (msg.type === 'reaction') {
+        if (typeof msg.text === 'string' && controller.onReaction) controller.onReaction(msg.text);
       } else if (msg.type === 'state') {
         state = msg;
         opts.onChange();
@@ -136,6 +140,10 @@ export function createOnlineController(cfg, opts) {
     thinking: () => false,
     act(action) { send({ type: 'action', action }); },
     nextRound() { send({ type: 'ready' }); },
+    /** Send a quick reaction (one of cfg.online.reactions); throws if offline. */
+    react(text) { send({ type: 'react', text }); },
+    /** Set by the game view: called with the text of a reaction received from the other player. */
+    onReaction: null,
     /** Notifications were just allowed on this phone: give the subscription to the room. */
     sharePush,
     result() {

@@ -70,7 +70,23 @@ export function validateOnline(o, path = 'online') {
   req(posInt(o.pingIntervalMs), `${path}.pingIntervalMs`, 'an integer >= 1 (milliseconds)');
   req(Array.isArray(o.reconnectDelaysMs) && o.reconnectDelaysMs.length > 0 && o.reconnectDelaysMs.every(posInt),
     `${path}.reconnectDelaysMs`, 'a non-empty list of positive integers');
-  return { ...o, reconnectDelaysMs: o.reconnectDelaysMs.slice() };
+  return { ...o, reconnectDelaysMs: o.reconnectDelaysMs.slice(), reactions: validateReactions(o.reactions, `${path}.reactions`) };
+}
+
+/** Quick reactions of online play: two lists of allowed texts, display time and anti-spam delay. */
+function validateReactions(r, path) {
+  req(r && typeof r === 'object', path, 'an object');
+  req(typeof r.enabled === 'boolean', `${path}.enabled`, 'a boolean');
+  for (const k of ['emojis', 'phrases']) {
+    req(Array.isArray(r[k]) && r[k].every((x) => typeof x === 'string' && x.trim().length > 0),
+      `${path}.${k}`, 'a list of non-empty texts (can be empty: [])');
+  }
+  const all = [...r.emojis, ...r.phrases];
+  req(!r.enabled || all.length > 0, path, 'at least one emoji or phrase when enabled is true');
+  req(new Set(all).size === all.length, path, 'no text listed twice');
+  req(posInt(r.showMs), `${path}.showMs`, 'an integer >= 1 (milliseconds)');
+  req(nonNegInt(r.cooldownMs), `${path}.cooldownMs`, 'an integer >= 0 (milliseconds)');
+  return { ...r, emojis: r.emojis.slice(), phrases: r.phrases.slice() };
 }
 
 export function validatePwa(p, path = 'pwa') {
