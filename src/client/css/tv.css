@@ -1,0 +1,80 @@
+/* Big screen page (TV mode): loaded after app.css. Sizes follow the window (vh / vw),
+   card size --tv-cw is computed by tv.js from the number of boards. */
+body.tv #app {
+  max-width: none; height: 100vh; min-height: 0; overflow: hidden; padding: 1.5vh 2vw; gap: 1.2vh;
+  --cw: var(--tv-cw, 100px); --cw-pile: calc(var(--cw) * 0.85);
+  font-size: max(16px, 2.2vh);
+}
+body.tv { overflow: hidden; }
+.tv button { cursor: pointer; }
+
+/* Lobby */
+.tv-lobby, .tv-waiting { margin: auto; width: min(900px, 92vw); display: flex; flex-direction: column; align-items: center; gap: 2vh; text-align: center; }
+.tv-lobby h1 { font-size: max(32px, 6vh); margin: 0; }
+.tv-lobby h2, .tv-waiting h2 { font-size: max(22px, 3.6vh); margin: 1vh 0 0; }
+.tv .muted { color: var(--muted); margin: 0; }
+.tv-players { display: flex; gap: 1.2vw; flex-wrap: wrap; justify-content: center; }
+.tv-players button, .tv-watch button, .tv-big, .tv-code-input {
+  min-height: max(48px, 7vh); min-width: max(48px, 7vh); border-radius: 14px; border: 1px solid var(--line);
+  background: var(--panel); font-size: max(20px, 3.2vh); padding: 0 2vw; }
+.tv-players button[aria-pressed="true"] { box-shadow: 0 0 0 4px var(--accent); border-color: var(--accent); }
+.tv-big { min-width: 40%; }
+.tv .tv-big.primary { background: var(--accent); border-color: var(--accent); color: #0d0f2a; font-weight: 700; }
+.tv-watch { display: flex; gap: 1vw; }
+.tv-code-input { width: 8em; color: var(--ink); text-transform: uppercase; letter-spacing: .3em; text-align: center; font: inherit; font-size: max(20px, 3.2vh); }
+.tv-tools { display: flex; gap: 1vw; justify-content: center; align-items: center; }
+.tv-tool { background: none; border: 1px solid var(--line); border-radius: 10px; padding: .3em .8em; color: var(--muted); font-size: max(13px, 1.7vh); }
+.tv-tool[aria-pressed="false"] { opacity: .7; }
+
+/* Waiting room: the code in large */
+.tv-code { font-size: min(28vh, 22vw); font-weight: 800; letter-spacing: .12em; line-height: 1; margin: 0; color: var(--accent); }
+.tv-steps { font-size: max(18px, 3vh); margin: 0; }
+.tv-seats { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 1.5vw; justify-content: center; }
+.tv-seats li { display: flex; align-items: center; gap: .5em; padding: .5em 1em; border-radius: 999px; background: var(--panel);
+  border: 1px solid var(--accent); font-size: max(18px, 3vh); font-weight: 700; }
+.tv-seats li.free { border-style: dashed; border-color: var(--line); color: var(--muted); font-weight: 400; }
+.tv-avatar { width: 1.6em; height: 1.6em; font-size: .9em; }
+
+/* Game: toolbar */
+.tv-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2vw; color: var(--muted); }
+.tv-bar .tv-tools { justify-content: flex-end; }
+.tv-room { white-space: nowrap; }
+.tv-status { color: var(--ink); font-weight: 700; font-size: 1.25em; text-align: center; }
+
+/* Game: piles and last action */
+.tv-middle { display: flex; justify-content: center; align-items: center; gap: 3vw; }
+.tv-piles { display: flex; gap: calc(var(--cw) * 0.3); }
+.tv-piles .pile small { font-size: max(13px, 1.7vh); }
+.tv-info { min-width: 30vw; max-width: 40vw; display: flex; flex-direction: column; gap: .5vh; }
+.tv-info .last, .tv-info .warn { font-size: 1.1em; text-align: left; }
+.tv .card, .tv .card-placeholder, .tv .card-empty { border-radius: calc(var(--cw) * 0.1); }
+
+/* Game: boards, as large as the window allows */
+.tv-boards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--tv-per-row, 2), auto);
+  justify-content: center; align-content: center; gap: 2vh 2vw; }
+.tv-player { padding: calc(var(--cw) * 0.15) calc(var(--cw) * 0.25); border-radius: 16px; border: 2px solid transparent; background: rgba(255, 255, 255, .03); }
+.tv-player.playing { border-color: var(--player-color, var(--accent)); background: rgba(110, 160, 255, .08); }
+.tv-player-head { display: flex; align-items: center; justify-content: center; gap: .6em; margin-bottom: calc(var(--cw) * 0.12);
+  font-size: max(15px, calc(var(--cw) * 0.24)); flex-wrap: wrap; }
+.tv-player-head .avatar { width: 1.4em; height: 1.4em; font-size: .85em; }
+.tv-player-head .name { font-weight: 700; }
+.tv-total { font-weight: 800; }
+.tv .board.theirs { grid-template-columns: repeat(var(--cols), var(--cw)); gap: calc(var(--cw) * 0.08); }
+.tv .board.theirs .card { width: var(--cw); font-size: calc(var(--cw) * 0.42); border-width: 2px; }
+.badge { font-size: .7em; padding: .1em .6em; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.badge.playing { border-color: var(--player-color, var(--accent)); color: var(--ink); }
+.badge.bad { border-color: var(--error); color: var(--error); }
+.badge.ok { border-color: #4ade80; color: #4ade80; }
+
+/* End of round / game */
+.tv-overlay { background: rgba(5, 6, 20, .55); }
+.tv-overlay .panel { width: min(1100px, 92vw); max-height: 92vh; font-size: max(16px, 2.4vh); padding: 3vh 3vw; }
+.tv-overlay .panel h2 { font-size: 1.6em; }
+.tv-overlay .verdict { font-size: 1.8em; }
+.tv-overlay .scores th, .tv-overlay .scores td { padding: .5em; }
+.tv-overlay p, .tv-overlay .warn { text-align: center; margin: .4em 0; font-size: inherit; }
+.tv-series { margin-top: 1vh; }
+
+/* Reactions: larger than on a phone */
+.tv .react-bubble { font-size: max(20px, 3.4vh); padding: .5em 1em; }
+.tv .react-bubble.emoji { font-size: max(64px, 12vh); padding: 0; }

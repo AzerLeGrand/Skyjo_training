@@ -517,6 +517,21 @@ achievements:
       on: game
       count: 25
 
+# ------------------------------------------------------------------ TV mode (big screen)
+# A big screen (browser of the TV, or a computer plugged into the TV) opens <site address><path>.
+# It creates a room and shows its code in large; each player joins it from their phone as usual.
+# The screen then shows the whole table (every board, the piles, the scores, the reactions)
+# without ever showing a hidden card. It does not play and does not take a seat.
+tv:
+  enabled: true
+  path: /tv                # address of the big screen page
+  defaultPlayers: 2        # number of players preselected on the big screen (2 to online.maxPlayers)
+  maxScreens: 3            # screens that can watch the same room at once
+  boardsPerRow: 4          # boards side by side on the big screen; more players: a second row
+  phoneHidesOpponents: true  # while a screen watches the room, a phone shows only its own board
+  wakeLock: true           # keep the screen on during the game (browsers that allow it)
+  sounds: true             # the big screen plays the game sounds (after a first click on the page)
+
 # ------------------------------------------------------------------ update (scripts/update.js)
 update:
   pm2Name: skyjo           # pm2 process restarted after the update

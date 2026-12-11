@@ -194,3 +194,6 @@ button.card { cursor: pointer; }
 .zoom .board.theirs { grid-template-columns: repeat(var(--cols), var(--cw)); gap: 6px; }
 .zoom .board.theirs .card { width: var(--cw); font-size: calc(var(--cw) * 0.42); border-radius: 10px; border-width: 2px; }
 .scores tr.me-row td { font-weight: 700; }
+/* TV mode: a big screen shows the table, the phone shows only its own board (tv.phoneHidesOpponents) */
+body.tv-watching .player.opp, body.tv-watching .opps { display: none; }
+body.tv-watching .react-bubble:not([data-side="me"]) { left: 50% !important; top: 20% !important; }

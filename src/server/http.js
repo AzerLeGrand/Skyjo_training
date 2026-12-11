@@ -49,6 +49,8 @@ export function createApp(cfg, deps = {}) {
   // The browser imports the engine and the AI straight from src/ (no build step).
   app.use('/shared', express.static(dir('../shared/')));
   app.use('/ai', express.static(dir('../ai/')));
+  // TV mode: the big screen page (its own HTML, same static files)
+  if (cfg.tv.enabled) app.get(cfg.tv.path, (req, res) => res.sendFile(dir('../client/tv.html')));
   app.use(express.static(dir('../client/')));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'notFound' }));

@@ -7,6 +7,12 @@
  * A room is deleted roomExpiryMs after its last player disconnected.
  * Rooms can be saved and restored (see roomStore.js): snapshot() gives plain objects,
  * restore() rebuilds the rooms after a server restart.
+ *
+ * TV mode (config tv): a big screen can watch a room without taking a seat ("watcher"). It
+ * receives the public view only (no hidden card, the same view a player gets minus "you") and
+ * cannot play. A TV can also create a room: every seat is then free and the phones join with
+ * the code. Such a room (room.tv) stays open with no player while its game has not started.
+ * A connected watcher keeps a room alive like a connected player.
  */
 import { randomInt, randomBytes } from 'node:crypto';
 import { createGame, applyAction, getView, startNextRound, RuleError } from '../shared/rules.js';
@@ -52,7 +58,7 @@ export function createRoomManager(cfg, hooks = {}) {
   function scheduleExpiry(room) {
     clearTimeout(room.expiry);
     room.expiry = null;
-    if (room.seats.some(s => s && s.conn)) { room.emptySince = null; return; }
+    if (room.seats.some(s => s && s.conn) || room.watchers.size > 0) { room.emptySince = null; return; }
     if (room.emptySince === null) room.emptySince = Date.now();
     const left = Math.max(0, room.emptySince + online.roomExpiryMs - Date.now());
     room.expiry = setTimeout(() => { rooms.delete(room.code); changed(); }, left);
@@ -74,7 +80,8 @@ export function createRoomManager(cfg, hooks = {}) {
       gameNo: room.gameNo || 0,
       ready: room.ready.slice(),
       recorded: room.recorded,
-      emptySince: room.emptySince
+      emptySince: room.emptySince,
+      tv: !!room.tv
     };
   }
 
@@ -116,20 +123,72 @@ export function createRoomManager(cfg, hooks = {}) {
     return room;
   }
 
+  /** Room information sent to every phone and screen (no card in it). */
+  function publicState(room) {
+    return {
+      type: 'state',
+      code: room.code,
+      players: room.seats.length,
+      names: room.seats.map(s => (s ? s.pseudo : null)),
+      connected: room.seats.map(s => !!(s && s.conn)),
+      left: room.seats.map(s => !!(s && s.left)),
+      profiles: hooks.profileOf ? room.seats.map(s => (s ? hooks.profileOf(s.pseudo) : null)) : null,
+      ready: room.ready.slice(),
+      series: online.showSeries ? { wins: room.series.wins.slice(), draws: room.series.draws } : null,
+      screens: room.watchers.size // big screens watching (TV mode): the phones can hide the other boards
+    };
+  }
+
+  /** Check the number of players asked for a new room. */
+  function checkNewRoom(players) {
+    if (!Number.isInteger(players) || players < 2 || players > online.maxPlayers) throw new RoomError('badPlayers');
+    if (rooms.size >= online.maxRooms) throw new RoomError('tooManyRooms');
+  }
+
+  /** Empty room object (not registered yet). */
+  const blankRoom = (players) => ({ code: newCode(), seats: new Array(players).fill(null), game: null,
+    ready: falses(players), series: newSeries(players), expiry: null, recorded: false, emptySince: null,
+    watchers: new Set(), tv: false });
+
   return {
     /**
      * Create a room for `players` players (2..online.maxPlayers, 2 if absent); the creator takes seat 0.
      */
     create(pseudo, conn, players = 2) {
-      if (!Number.isInteger(players) || players < 2 || players > online.maxPlayers) throw new RoomError('badPlayers');
-      if (rooms.size >= online.maxRooms) throw new RoomError('tooManyRooms');
-      const seats = new Array(players).fill(null);
-      seats[0] = { pseudo, token: newToken(), conn };
-      const room = { code: newCode(), seats, game: null, ready: falses(players),
-        series: newSeries(players), expiry: null, recorded: false, emptySince: null };
+      checkNewRoom(players);
+      const room = blankRoom(players);
+      room.seats[0] = { pseudo, token: newToken(), conn };
       rooms.set(room.code, room);
       changed();
       return { room, seat: 0, token: room.seats[0].token };
+    },
+
+    /**
+     * TV mode: a big screen creates a room for `players` players and watches it; every seat is free.
+     */
+    createForTv(conn, players) {
+      checkNewRoom(players);
+      const room = blankRoom(players);
+      room.tv = true;
+      room.watchers.add(conn);
+      rooms.set(room.code, room);
+      changed();
+      return room;
+    },
+
+    /** TV mode: watch an existing room (created by a TV or by a phone). */
+    watch(code, conn) {
+      const room = getRoom(code);
+      if (room.watchers.size >= cfg.tv.maxScreens) throw new RoomError('tooManyScreens');
+      room.watchers.add(conn);
+      scheduleExpiry(room);
+      return room;
+    },
+
+    /** A watcher's connection closed (or the screen left). */
+    unwatch(room, conn) {
+      room.watchers.delete(conn);
+      scheduleExpiry(room);
     },
 
     /** Take the first free seat of a room; the game starts when every seat is taken. */
@@ -208,7 +267,8 @@ export function createRoomManager(cfg, hooks = {}) {
         s.push = null; // no more notifications for this phone
       }
       room.ready = falses(room.seats.length);
-      const stillHere = room.seats.some(x => x && !x.left);
+      // A room created by a TV waits for its players as long as its game has not started
+      const stillHere = room.seats.some(x => x && !x.left) || (room.tv && !room.game);
       if (stillHere) scheduleExpiry(room);
       else deleteRoom(room);
       changed();
@@ -228,19 +288,15 @@ export function createRoomManager(cfg, hooks = {}) {
 
     /** Message describing the room, personalized for a seat. */
     stateFor(room, seat) {
-      return {
-        type: 'state',
-        code: room.code,
-        seat,
-        players: room.seats.length,
-        names: room.seats.map(s => (s ? s.pseudo : null)),
-        connected: room.seats.map(s => !!(s && s.conn)),
-        left: room.seats.map(s => !!(s && s.left)),
-        profiles: hooks.profileOf ? room.seats.map(s => (s ? hooks.profileOf(s.pseudo) : null)) : null,
-        ready: room.ready.slice(),
-        series: online.showSeries ? { wins: room.series.wins.slice(), draws: room.series.draws } : null,
-        view: room.game ? getView(room.game, seat) : null
-      };
+      return { ...publicState(room), seat, view: room.game ? getView(room.game, seat) : null };
+    },
+
+    /**
+     * Message for a big screen (TV mode): the same public information, seat null, and a view
+     * with you: null. getView only reveals face-up cards, whoever it is computed for.
+     */
+    stateForWatcher(room) {
+      return { ...publicState(room), seat: null, view: room.game ? { ...getView(room.game, 0), you: null } : null };
     },
 
     count: () => rooms.size,
@@ -262,7 +318,8 @@ export function createRoomManager(cfg, hooks = {}) {
     restore(list) {
       for (const r of list) {
         try {
-          if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || r.seats.length < 2 || !r.seats.some(Boolean)) throw new Error('bad room');
+          // A room created by a TV may have no player yet
+          if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || r.seats.length < 2 || !(r.seats.some(Boolean) || r.tv)) throw new Error('bad room');
           const n = r.seats.length;
           const room = {
             code: r.code,
@@ -274,7 +331,9 @@ export function createRoomManager(cfg, hooks = {}) {
             ready: Array.isArray(r.ready) && r.ready.length === n ? r.ready.map(Boolean) : falses(n),
             recorded: !!r.recorded,
             expiry: null,
-            emptySince: Number.isFinite(r.emptySince) ? r.emptySince : null
+            emptySince: Number.isFinite(r.emptySince) ? r.emptySince : null,
+            watchers: new Set(), // screens reconnect by themselves
+            tv: !!r.tv
           };
           rooms.set(room.code, room);
           scheduleExpiry(room);

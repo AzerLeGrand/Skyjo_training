@@ -14,7 +14,7 @@ import { validateRules, ConfigError } from '../shared/rulesConfig.js';
 import { deckMaxPlayers } from '../shared/rules.js';
 import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
-import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateProfile, validateUpdate } from './serverConfig.js';
+import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateProfile, validateUpdate, validateTv } from './serverConfig.js';
 import { validateAchievements } from './achievements.js';
 import { mergeConfig, diffEntries, unknownPaths, formatPath } from './configMerge.js';
 
@@ -80,6 +80,7 @@ export function validateConfig(data) {
   const strategies = validateStrategies(data.strategies);
   const ai = validateAi(data.ai, strategies);
   const rules = validateRules(data.rules);
+  const online = validateOnline(data.online, 'online', deckMaxPlayers(rules));
   return Object.freeze({
     rules,
     strategies,
@@ -87,7 +88,8 @@ export function validateConfig(data) {
     server: validateServer(data.server),
     pseudo: validatePseudo(data.pseudo),
     ui: validateUi(data.ui),
-    online: validateOnline(data.online, 'online', deckMaxPlayers(rules)),
+    online,
+    tv: validateTv(data.tv, 'tv', online.maxPlayers),
     pwa: validatePwa(data.pwa),
     push: validatePush(data.push),
     profile: validateProfile(data.profile),
@@ -132,6 +134,7 @@ export function publicConfig(cfg) {
       reconnectDelaysMs: cfg.online.reconnectDelaysMs,
       reactions: cfg.online.reactions
     },
+    tv: cfg.tv,
     achievements: { enabled: cfg.achievements.enabled, toastMs: cfg.achievements.toastMs, toastDelayMs: cfg.achievements.toastDelayMs, toastMax: cfg.achievements.toastMax }
   };
 }
