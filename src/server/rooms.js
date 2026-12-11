@@ -23,7 +23,8 @@ export class RoomError extends Error {
 /**
  * @param {object} cfg - validated configuration (rules, online).
  * @param {object} hooks - optional callbacks: onGameOver(room); onChange() after any change
- *                         worth saving (new room, move, deletion...).
+ *                         worth saving (new room, move, deletion...); profileOf(pseudo) gives a
+ *                         player's customization (avatar, colour, card back), sent with the state.
  */
 export function createRoomManager(cfg, hooks = {}) {
   const online = cfg.online;
@@ -215,6 +216,7 @@ export function createRoomManager(cfg, hooks = {}) {
         names: room.seats.map(s => (s ? s.pseudo : null)),
         connected: room.seats.map(s => !!(s && s.conn)),
         left: room.seats.map(s => !!(s && s.left)),
+        profiles: hooks.profileOf ? room.seats.map(s => (s ? hooks.profileOf(s.pseudo) : null)) : null,
         ready: room.ready.slice(),
         series: online.showSeries ? { wins: room.series.wins.slice(), draws: room.series.draws } : null,
         view: room.game ? getView(room.game, seat) : null
@@ -222,6 +224,12 @@ export function createRoomManager(cfg, hooks = {}) {
     },
 
     count: () => rooms.size,
+
+    /** Rooms where a pseudo has a seat (to send a changed profile to the opponent). */
+    withPseudo(pseudo) {
+      const k = pseudo.trim().toLocaleLowerCase('fr');
+      return [...rooms.values()].filter(r => r.seats.some(s => s && !s.left && s.pseudo.toLocaleLowerCase('fr') === k));
+    },
 
     /** Every room as a plain object, for the rooms file. */
     snapshot: () => [...rooms.values()].map(serialize),

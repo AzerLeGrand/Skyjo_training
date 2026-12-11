@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import { validateRules, ConfigError } from '../shared/rulesConfig.js';
 import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
-import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateUpdate } from './serverConfig.js';
+import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateProfile, validateUpdate } from './serverConfig.js';
 import { validateAchievements } from './achievements.js';
 import { mergeConfig, diffEntries, unknownPaths, formatPath } from './configMerge.js';
 
@@ -88,6 +88,7 @@ export function validateConfig(data) {
     online: validateOnline(data.online),
     pwa: validatePwa(data.pwa),
     push: validatePush(data.push),
+    profile: validateProfile(data.profile),
     update: validateUpdate(data.update),
     achievements: validateAchievements(data.achievements, ai.levels)
   });
@@ -120,6 +121,8 @@ export function publicConfig(cfg) {
     },
     pseudo: cfg.pseudo,
     ui: cfg.ui,
+    profile: { enabled: cfg.profile.enabled, colors: cfg.profile.colors, avatars: cfg.profile.avatars,
+      cardBacks: cfg.profile.cardBacks, defaults: cfg.profile.defaults, ai: cfg.profile.ai },
     online: {
       wsPath: cfg.online.wsPath,
       codeLength: cfg.online.codeLength,

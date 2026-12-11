@@ -16,7 +16,7 @@ export class StatsError extends Error {
   constructor(msg) { super(msg); this.name = 'StatsError'; this.status = 400; }
 }
 
-const keyOf = (pseudo) => pseudo.trim().toLocaleLowerCase('fr');
+export const keyOf = (pseudo) => pseudo.trim().toLocaleLowerCase('fr');
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /** Per-round summary of a finished game, from the point of view of seat p. */

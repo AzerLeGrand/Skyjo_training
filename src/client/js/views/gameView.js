@@ -15,6 +15,7 @@ import { t } from '../i18n/fr.js';
 import { cardEl, boardEl, colorClass } from '../render.js';
 import { counterData, reviewLines } from '../aids.js';
 import { createAnimator, slotKey } from '../animations.js';
+import { nameTag, colorOf, applyBack } from '../profile.js';
 
 /**
  * @param {HTMLElement} root
@@ -141,7 +142,18 @@ export function createGameView(root, cfg, controller, nav) {
         h('button.link', { type: 'button', on: { click: nav.home } }, t('home')),
         canAbandon ? h('button.link.abandon', { type: 'button', on: { click: askAbandon } }, t('abandon')) : null),
       h('span.round', controller.mode === 'online' ? `${t('roundCode', { code: controller.code() })} · ${t('round', { n: view.round })}` : t('round', { n: view.round })),
-      h('span.tot', `${controller.names[0]} ${view.totals[me]} · ${controller.names[1]} ${view.totals[opp]}`));
+      h('span.tot', coloredName(0), ` ${view.totals[me]} · `, coloredName(1), ` ${view.totals[opp]}`));
+  }
+
+  /** Customization [mine, opponent's], or null when it is off. */
+  const profiles = () => (controller.profiles ? controller.profiles() : null);
+
+  /** Name of player i (0 = me, 1 = opponent) in its chosen colour. */
+  function coloredName(i) {
+    const p = profiles();
+    const el = h('span', controller.names[i]);
+    if (p && p[i]) el.style.color = colorOf(cfg, p[i]);
+    return el;
   }
 
   function piles(view) {
@@ -164,11 +176,12 @@ export function createGameView(root, cfg, controller, nav) {
     const drawn = view.drawn !== null
       ? cardEl(cfg, { v: view.drawn, up: true, gone: false }, { label: t('drawn'), extra: 'drawn', animKey: 'drawn', hidden: animator.hidden('drawn') })
       : null;
-    return h('section.piles',
+    // The draw pile shows my card back
+    return applyBack(h('section.piles',
       h('div.pile', deckBtn, h('small', t('cardsLeft', { n: view.deckSize }))),
       h('div.pile', discardBtn, h('small', t('discard'))),
       h('div.pile.drawn-slot', drawn || h('div.card.card-placeholder', { 'data-anim': 'drawn' }), h('small' + (drawn ? '' : '.anim-hidden'), t('drawn'))),
-      tools(view));
+      tools(view)), cfg, (profiles() || [])[0]);
   }
 
   /** Solo training tools: advice button, card counter. */
@@ -383,25 +396,27 @@ export function createGameView(root, cfg, controller, nav) {
     const showOverlay = ended && !peek && !animator.holding();
     const boardOpts = (p) => ({ animKey: (pos) => slotKey(p, pos), isHidden: (pos) => animator.hidden(slotKey(p, pos)) });
     header = scoreBar(view);
+    const prof = profiles() || [null, null];
     mount(root,
       header,
       online && !controller.connected() ? h('p.banner', t('offlineBanner')) : null,
       online && controller.connected() && !controller.opponentConnected() && !controller.opponentLeft() ? h('p.banner', t('oppOfflineBanner')) : null,
-      h('section.player.opp', h('h3', controller.names[1]), boardEl(cfg, view.boards[opp], boardOpts(opp))),
+      // Each board shows its owner's avatar, colour and card back
+      applyBack(h('section.player.opp', h('h3.name-tag', nameTag(cfg, controller.names[1], prof[1])), boardEl(cfg, view.boards[opp], boardOpts(opp))), cfg, prof[1]),
       piles(view),
       ended && peek
         ? h('button.primary.peek', { type: 'button', on: { click: () => { peek = false; render(); } } }, t('seeScores'))
         : h('p.status', instruction(view)),
       lastTurn ? h('p.warn', lastTurn) : null,
       message ? h('p.error', message) : (adviceBox() || h('p.last', describeAction(view.lastAction, view))),
-      h('section.player.me', boardEl(cfg, view.boards[me], {
+      applyBack(h('section.player.me', boardEl(cfg, view.boards[me], {
         mine: true,
         onTap: ended ? undefined : onMySlot,
         isTappable: (pos) => myTappable(view, pos),
         markPos: advisedPos(),
         highlightTappable: true,
         ...boardOpts(me)
-      }), h('div.me-name', h('h3', controller.names[0]), reactButton('.react-inline'))),
+      }), h('div.me-name', h('h3.name-tag', nameTag(cfg, controller.names[0], prof[0])), reactButton('.react-inline'))), cfg, prof[0]),
       counterPanel(view),
       abandonPanel(),
       reactPanel(),

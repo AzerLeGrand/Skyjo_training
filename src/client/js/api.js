@@ -62,3 +62,19 @@ export async function fetchStats(pseudo) {
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
 }
+
+/** Customization of a pseudo saved on the server (defaults if never customized). */
+export async function fetchProfile(pseudo) {
+  const res = await fetch('/api/profile/' + encodeURIComponent(pseudo), { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+/** Save the customization of a pseudo on the server. */
+export async function saveProfile(pseudo, profile) {
+  const res = await fetch('/api/profile/' + encodeURIComponent(pseudo), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile)
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
