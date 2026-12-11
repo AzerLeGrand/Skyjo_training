@@ -6,6 +6,7 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { log } from './logger.js';
+import { evaluate, mergeUnlocks, publicList } from './achievements.js';
 
 export const MODES = ['solo', 'online'];
 export const RESULTS = ['win', 'loss', 'draw'];
@@ -25,6 +26,7 @@ export function roundsFor(history, p) {
     opp: h.scores[1 - p],
     closer: h.closer === null ? null : h.closer === p ? 'me' : 'opp',
     doubledMe: h.doubled === p,
+    doubledOpp: h.doubled === 1 - p,
     columns: h.columns[p]
   }));
 }
@@ -45,7 +47,9 @@ export function validateRecord(body, cfg) {
   const clean = rounds.map((r) => {
     if (!r || !isNum(r.me) || !isNum(r.opp) || !Number.isInteger(r.columns) || typeof r.doubledMe !== 'boolean' ||
       ![null, 'me', 'opp'].includes(r.closer)) throw new StatsError('round');
-    return { me: r.me, opp: r.opp, closer: r.closer, doubledMe: r.doubledMe, columns: r.columns };
+    // doubledOpp: optional, absent from records sent by a page loaded before the achievements
+    if (r.doubledOpp !== undefined && typeof r.doubledOpp !== 'boolean') throw new StatsError('round');
+    return { me: r.me, opp: r.opp, closer: r.closer, doubledMe: r.doubledMe, doubledOpp: r.doubledOpp === true, columns: r.columns };
   });
   let rev = null;
   if (review !== undefined && review !== null) {
@@ -113,15 +117,50 @@ export async function createStatsStore(cfg) {
     return chain;
   }
 
+  /**
+   * Re-evaluate the achievements of a player over its stored games and keep the new
+   * unlocks in p.achievements ({ id: ISO date }). Returns the ids unlocked now.
+   */
+  function refreshAchievements(p) {
+    if (!cfg.achievements.enabled) return [];
+    p.achievements = p.achievements || {};
+    return mergeUnlocks(p.achievements, evaluate(cfg.achievements.list, p.games));
+  }
+
+  // At startup, unlock silently what the stored games already earned: games played before
+  // this version, or achievements added to the configuration since the last start.
+  let silent = 0;
+  for (const p of Object.values(data.players)) silent += refreshAchievements(p).length;
+  if (silent) { log.info(`${silent} achievement(s) unlocked from the games already played`); save(); }
+
   return {
-    /** Add a game record for a pseudo. */
+    /** Add a game record for a pseudo. The achievements it unlocks are kept to be announced. */
     add(pseudo, record) {
       const k = keyOf(pseudo);
       const p = data.players[k] || (data.players[k] = { name: pseudo.trim(), games: [] });
       p.games.push({ at: new Date().toISOString(), ...record });
       const max = cfg.server.statsMaxGamesPerPlayer;
       if (p.games.length > max) p.games.splice(0, p.games.length - max);
+      const added = refreshAchievements(p);
+      if (added.length) p.newAchievements = [...(p.newAchievements || []), ...added];
       return save();
+    },
+    /** Achievements of a pseudo, in the configuration order (see achievements.js publicList). */
+    achievements(pseudo) {
+      if (!cfg.achievements.enabled) return [];
+      const p = data.players[keyOf(pseudo)];
+      const list = cfg.achievements.list;
+      return publicList(list, (p && p.achievements) || {}, evaluate(list, p ? p.games : []));
+    },
+    /** Achievements unlocked by the last games and not announced yet; they are then forgotten. */
+    takeNew(pseudo) {
+      const p = data.players[keyOf(pseudo)];
+      if (!p || !p.newAchievements || !p.newAchievements.length) return [];
+      const ids = p.newAchievements;
+      delete p.newAchievements;
+      save();
+      if (!cfg.achievements.enabled) return [];
+      return cfg.achievements.list.filter(d => ids.includes(d.id)).map(d => ({ id: d.id, label: d.label, description: d.description }));
     },
     /** Aggregated stats of a pseudo: solo per level, online per opponent. */
     summary(pseudo) {

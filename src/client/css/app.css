@@ -81,6 +81,21 @@ button.card { cursor: pointer; }
 .home .muted { color: var(--muted); text-align: center; margin: 0; }
 .home .small { font-size: 13px; margin-top: 8px; }
 .stats h1 { font-size: 26px; }
+
+/* Achievements: list screen and unlock banner */
+.achievements h1 { font-size: 26px; margin-bottom: 0; }
+.ach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ach { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; opacity: .5; }
+.ach.ach-done { opacity: 1; border-color: var(--accent); }
+.ach-label { font-weight: 700; }
+.ach-desc { font-size: 14px; color: var(--muted); }
+.ach-meta { font-size: 12px; color: var(--accent); margin-top: 2px; }
+.ach-toasts { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(420px, 92vw); display: flex; flex-direction: column; gap: 6px; z-index: 30; pointer-events: none; }
+.ach-toast { background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; box-shadow: 0 4px 16px rgba(0, 0, 0, .4); animation: ach-in .3s ease-out; }
+.ach-toast-head { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+.ach-toast-desc { font-size: 13px; color: var(--muted); }
+@keyframes ach-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .ach-toast { animation: none; } }
 .stats h2 { font-size: 18px; margin: 10px 0 0; }
 .table-wrap { overflow-x: auto; }
 .tools { display: flex; flex-direction: column; justify-content: center; gap: 8px; }

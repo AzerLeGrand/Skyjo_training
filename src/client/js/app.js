@@ -11,6 +11,7 @@ import { createSoloController } from './soloController.js';
 import { createGameView } from './views/gameView.js';
 import { createOnlineController } from './onlineController.js';
 import { isInstalled, pushStatus, enablePush } from './push.js';
+import { announceAchievements, achievementsScreen } from './achievements.js';
 
 const root = document.getElementById('app');
 let cfg = null;
@@ -82,6 +83,7 @@ function showHome() {
       seat ? h('button.link', { type: 'button', on: { click: () => { store.setOnlineSeat(null); showHome(); } } }, t('forgetOnline')) : null,
       h('button', { type: 'button', on: { click: withPseudo(showLobby) } }, t('playOnline')),
       h('button', { type: 'button', on: { click: withPseudo(showStats) } }, t('statsBtn')),
+      cfg.achievements.enabled ? h('button', { type: 'button', on: { click: withPseudo(showAchievements) } }, t('achBtn')) : null,
       isInstalled() ? pushBlock(showHome) : h('p.muted.small', t('installHint'))));
 }
 
@@ -207,6 +209,13 @@ async function showStats() {
     h('button.link', { type: 'button', on: { click: showHome } }, t('back'))));
 }
 
+async function showAchievements() {
+  stopCurrent();
+  mount(root, h('section.home', h('p.muted', t('loading'))));
+  const screen = await achievementsScreen(store.getPseudo(), showHome);
+  if (!current) mount(root, screen); // not replaced meanwhile by another screen
+}
+
 /** Non-blocking error banner (no browser dialog). */
 function alertBox(text) {
   const box = h('div.toast', { role: 'alert' }, text);
@@ -224,7 +233,8 @@ async function boot() {
       h('button', { type: 'button', on: { click: boot } }, t('retry'))));
     return;
   }
-  flushPendingStats();
+  // Solo games that could not be sent earlier: their achievements are announced once sent
+  flushPendingStats().then(() => announceAchievements(cfg, store.getPseudo()));
   // Opened from a notification: go straight back to the online game
   if (new URLSearchParams(location.search).has('resume')) {
     history.replaceState(null, '', '/');

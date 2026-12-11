@@ -247,6 +247,177 @@ online:
     showMs: 2500             # how long a reaction stays on screen
     cooldownMs: 1500         # anti-spam: minimum delay between two reactions of the same player
 
+# ------------------------------------------------------------------ achievements
+# Achievements per pseudo, computed by the server from the games kept for the statistics
+# (solo and online; an abandoned solo game does not count). Games played before an
+# achievement existed count too. In config.yml, an item is changed by its id, e.g.
+#   achievements:
+#     list:
+#       - id: express
+#         roundsMax: 5
+#       - id: frozenWin
+#         enabled: false   # removes it from the list
+# Keys of an item:
+#   id, label, description  identifier (never change it: unlocks are saved under it), name, text
+#   enabled      false: the achievement is ignored (default true)
+#   on           round (every finished round is looked at) | game (every finished game)
+#   mode         any | solo | online (default any)
+#   levels       solo only: AI level ids looked at (default: every level)
+#   count        number of counting rounds/games needed (default 1), added up over all games
+#   streak       game only: the count must be consecutive games of the scope (mode, levels)
+#   perOpponent  online only: the count is against one same opponent
+# Round conditions (the player's own round):
+#   columnsMin   at least this many columns removed in the round
+#   scoreMax     round score (after doubling) at most this
+#   closer       me | opp: who closed the round
+#   doubled      me | opp | none: whose score was doubled
+# Game conditions:
+#   result       win | loss | draw
+#   totalMax     final total of the player at most this
+#   marginMin    opponent total - player total at least this
+#   roundsMax    game finished in at most this many rounds
+#   deficitMin   player behind (higher total) by at least this many points at the end of some round
+#   avgMoveCostMax  solo only: average cost per move in the end-of-round reviews at most this
+achievements:
+  enabled: true
+  toastMs: 5000            # how long the "achievement unlocked" banner stays on screen
+  toastDelayMs: 2500       # wait after the end of the game before the banner (end-of-game animations)
+  toastMax: 2              # banners shown at once; beyond, one line says how many others
+  list:
+    # Rounds
+    - id: clear2
+      label: Ménage
+      description: Retirer 2 colonnes dans une même manche
+      on: round
+      columnsMin: 2
+    - id: clear3
+      label: Grand ménage
+      description: Retirer 3 colonnes dans une même manche
+      on: round
+      columnsMin: 3
+    - id: clear4
+      label: Table rase
+      description: Retirer les 4 colonnes dans une même manche
+      on: round
+      columnsMin: 4
+    - id: belowZero
+      label: Sous zéro
+      description: Finir une manche avec un score négatif
+      on: round
+      scoreMax: -1
+    - id: iceberg
+      label: Banquise
+      description: Finir une manche à -10 ou moins
+      on: round
+      scoreMax: -10
+    - id: trap
+      label: Piège refermé
+      description: L'adversaire ferme la manche et se fait doubler
+      on: round
+      closer: opp
+      doubled: opp
+    - id: coldShower
+      label: Douche froide
+      description: Fermer la manche et se faire doubler
+      on: round
+      closer: me
+      doubled: me
+    - id: coolHead
+      label: Sang-froid
+      description: Fermer 10 manches sans être doublé
+      on: round
+      closer: me
+      doubled: none
+      count: 10
+    # Games
+    - id: firstWin
+      label: Première victoire
+      description: Gagner une partie
+      on: game
+      result: win
+    - id: crushing
+      label: Victoire écrasante
+      description: Gagner avec 50 points d'écart ou plus
+      on: game
+      result: win
+      marginMin: 50
+    - id: comeback
+      label: Remontada
+      description: Gagner après avoir été mené de 30 points ou plus à la fin d'une manche
+      on: game
+      result: win
+      deficitMin: 30
+    - id: express
+      label: Express
+      description: Gagner en 4 manches ou moins
+      on: game
+      result: win
+      roundsMax: 4
+    - id: frozenWin
+      label: Victoire glaciale
+      description: Gagner avec un total négatif
+      on: game
+      result: win
+      totalMax: -1
+    # Against the AI
+    - id: beatFacile
+      label: Premiers pas
+      description: Battre l'IA Facile
+      on: game
+      mode: solo
+      levels: [facile]
+      result: win
+    - id: beatMoyen
+      label: Dans la moyenne
+      description: Battre l'IA Moyen
+      on: game
+      mode: solo
+      levels: [moyen]
+      result: win
+    - id: beatDifficile
+      label: Coriace
+      description: Battre l'IA Difficile
+      on: game
+      mode: solo
+      levels: [difficile]
+      result: win
+    - id: beatExpert
+      label: Plus fort que la machine
+      description: Battre l'IA Expert
+      on: game
+      mode: solo
+      levels: [expert]
+      result: win
+    - id: streak3
+      label: En série
+      description: Gagner 3 parties d'affilée contre l'IA, niveau Moyen ou plus
+      on: game
+      mode: solo
+      levels: [moyen, difficile, expert]
+      result: win
+      count: 3
+      streak: true
+    - id: modelStudent
+      label: Élève modèle
+      description: Finir une partie solo avec un coût moyen par coup de 0,3 ou moins dans les revues
+      on: game
+      mode: solo
+      avgMoveCostMax: 0.3
+    # Online and loyalty
+    - id: rivalry
+      label: Rivalité
+      description: Gagner 10 parties en ligne contre la même personne
+      on: game
+      mode: online
+      result: win
+      count: 10
+      perOpponent: true
+    - id: regular
+      label: Habitué
+      description: Jouer 25 parties
+      on: game
+      count: 25
+
 # ------------------------------------------------------------------ update (scripts/update.js)
 update:
   pm2Name: skyjo           # pm2 process restarted after the update

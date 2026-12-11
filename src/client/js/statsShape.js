@@ -8,6 +8,7 @@ export function roundsFor(history, p) {
     opp: h.scores[1 - p],
     closer: h.closer === null ? null : h.closer === p ? 'me' : 'opp',
     doubledMe: h.doubled === p,
+    doubledOpp: h.doubled === 1 - p,
     columns: h.columns[p]
   }));
 }
