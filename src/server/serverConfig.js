@@ -33,6 +33,7 @@ export function validatePseudo(p, path = 'pseudo') {
 export function validateUi(u, path = 'ui') {
   req(u && typeof u === 'object', path, 'an object');
   req(nonNegInt(u.aiStepDelayMs), `${path}.aiStepDelayMs`, 'an integer >= 0 (milliseconds)');
+  req(typeof u.confirmAbandon === 'boolean', `${path}.confirmAbandon`, 'a boolean');
   req(Array.isArray(u.cardColors) && u.cardColors.length > 0, `${path}.cardColors`, 'a non-empty list');
   let prev = -Infinity;
   u.cardColors.forEach((c, i) => {

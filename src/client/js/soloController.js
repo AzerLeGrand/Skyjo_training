@@ -191,6 +191,11 @@ export function createSoloController(cfg, opts) {
     },
     advice: () => (advice && advice.key === decisionKey() ? advice : null),
     review: () => review,
+    /** Give up the current game: the save is deleted and nothing is sent to the stats. */
+    abandon() {
+      destroyed = true; // stops the AI loop and the pending review, and any later save
+      store.setSoloGame(null);
+    },
     destroy() {
       if (game.phase === 'gameOver') postStats(); // left before the last review finished
       destroyed = true;

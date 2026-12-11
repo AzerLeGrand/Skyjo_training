@@ -18,6 +18,11 @@ export const fr = {
   chooseLevel: 'Choisis le niveau',
   back: 'Retour',
   home: 'Accueil',
+  abandon: 'Abandonner',
+  abandonTitle: 'Abandonner la partie ?',
+  abandonText: 'La partie sera perdue et ne comptera pas dans tes statistiques.',
+  abandonConfirm: 'Abandonner',
+  abandonCancel: 'Continuer la partie',
   installHint: 'Installer l\'appli : sur iPhone, bouton Partager puis « Sur l\'écran d\'accueil » ; sur Android, menu ⋮ puis « Installer l\'appli ».',
 
   // Online lobby

@@ -25,6 +25,7 @@ export function createGameView(root, cfg, controller, nav) {
   let message = null;   // transient error message
   let peek = false;     // end of round: overlay hidden to look at the boards
   let showCounter = false;
+  let confirmAbandon = false; // solo: abandon confirmation panel shown
   let header = null;    // score bar of the last render: tells whether the game screen is still shown
   const animator = createAnimator(cfg, {
     // Delayed re-render (end of an animation): only if the player has not left the game screen
@@ -125,8 +126,12 @@ export function createGameView(root, cfg, controller, nav) {
 
   function scoreBar(view) {
     const [me, opp] = [view.you, 1 - view.you];
+    // Solo: abandon button while the game is not over (an online game is left from the home screen)
+    const canAbandon = controller.mode === 'solo' && controller.abandon && view.phase !== 'gameOver';
     return h('header.scorebar',
-      h('button.link', { type: 'button', on: { click: nav.home } }, t('home')),
+      h('span.bar-actions',
+        h('button.link', { type: 'button', on: { click: nav.home } }, t('home')),
+        canAbandon ? h('button.link.abandon', { type: 'button', on: { click: askAbandon } }, t('abandon')) : null),
       h('span.round', controller.mode === 'online' ? `${t('roundCode', { code: controller.code() })} · ${t('round', { n: view.round })}` : t('round', { n: view.round })),
       h('span.tot', `${controller.names[0]} ${view.totals[me]} · ${controller.names[1]} ${view.totals[opp]}`));
   }
@@ -165,6 +170,30 @@ export function createGameView(root, cfg, controller, nav) {
     return h('div.tools',
       h('button.tool-advice', { type: 'button', disabled: !myMove, on: { click: () => controller.askAdvice() } }, t('adviceBtn')),
       h('button.tool-counter', { type: 'button', 'aria-pressed': String(showCounter), on: { click: () => { showCounter = !showCounter; render(); } } }, t('counterBtn')));
+  }
+
+  function askAbandon() {
+    if (!cfg.ui.confirmAbandon) return doAbandon();
+    confirmAbandon = true;
+    render();
+  }
+
+  function doAbandon() {
+    confirmAbandon = false;
+    controller.abandon();
+    nav.home();
+  }
+
+  /** Confirmation panel before abandoning (in-page, no browser dialog). */
+  function abandonPanel() {
+    if (!confirmAbandon) return null;
+    const close = () => { confirmAbandon = false; render(); };
+    return h('div.sheet', { role: 'dialog', 'aria-modal': 'true', on: { click: (e) => { if (e.target === e.currentTarget) close(); } } },
+      h('div.sheet-panel',
+        h('h3', t('abandonTitle')),
+        h('p.muted', t('abandonText')),
+        h('button.danger', { type: 'button', on: { click: doAbandon } }, t('abandonConfirm')),
+        h('button', { type: 'button', on: { click: close } }, t('abandonCancel'))));
   }
 
   function advisedPos() {
@@ -267,6 +296,7 @@ export function createGameView(root, cfg, controller, nav) {
         ...boardOpts(me)
       }), h('h3', controller.names[0])),
       counterPanel(view),
+      abandonPanel(),
       showOverlay ? roundOverlay(view) : null);
     animator.play(root);
   }
