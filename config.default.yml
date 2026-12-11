@@ -248,6 +248,15 @@ ai:
     pruneZ: 0
     pruneBatch: 20
     pruneTolerance: 0
+  # Neural AI ("neural" levels): a network trained by playing against itself (training/),
+  # model files in models/ (<model>.json + <model>.bin). For each move it tries every possible
+  # move, averages over the cards it may draw or reveal, and asks the network its chance of
+  # winning the game. Classic rules only (2 players, no joker, lowest total wins).
+  neural:
+    # When a move ends the round, the face-down cards left are scored over every combination of
+    # values if there are at most roundEndExact of them, else over roundEndSamples random samples.
+    roundEndExact: 2
+    roundEndSamples: 64
   # AI levels, easiest first. menu: true shows the level in the solo menu; a hidden level
   # can still serve the advice, the review and the benchmark.
   # heuristic: plays a strategy profile. montecarlo: simulates random ends of round,
@@ -255,6 +264,8 @@ ai:
   # A montecarlo level can override any setting of "montecarlo" above (rolloutSelf,
   # rolloutOpponent, objective, gameAwareWeight, switchZ, switchMargin, pruneZ, pruneBatch,
   # pruneTolerance).
+  # neural: plays the network of models/<model> (see "neural" above, whose settings a level can
+  # override).
   # Strength, measured with node scripts/bench.js <level> --vs ancien-expert (400 games):
   # see the comments of each level.
   levels:

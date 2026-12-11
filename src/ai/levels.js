@@ -1,12 +1,14 @@
 /**
  * AI levels: validation of the "ai" section of config.yml and creation of AI players.
- * A level is either a heuristic strategy or a Monte-Carlo budget.
+ * A level is a heuristic strategy, a Monte-Carlo budget or a neural network model.
  */
 import { ConfigError } from '../shared/rulesConfig.js';
 import { createHeuristicBot } from './heuristic.js';
 import { createMonteCarloAI, validateMonteCarlo } from './montecarlo.js';
+import { createNeuralAI } from './neural/neuralAi.js';
+import { getModel, MODEL_ID } from './neural/models.js';
 
-export const LEVEL_TYPES = ['heuristic', 'montecarlo'];
+export const LEVEL_TYPES = ['heuristic', 'montecarlo', 'neural'];
 
 function strategyRef(strategies, name, path) {
   if (typeof name !== 'string' || !strategies[name]) {
@@ -21,6 +23,26 @@ const posInt = (v) => Number.isInteger(v) && v >= 1;
 const LEVEL_KEYS = new Set(['id', 'label', 'menu', 'type', 'minWorlds', 'maxWorlds', 'thinkMs']);
 const MC_KEYS = ['rolloutSelf', 'rolloutOpponent', 'objective', 'gameAwareWeight', 'switchZ', 'switchMargin',
   'pruneZ', 'pruneBatch', 'pruneTolerance'];
+
+/** Settings of a neural level, and the "ai.neural" settings a level can override. */
+const NEURAL_LEVEL_KEYS = new Set(['id', 'label', 'menu', 'type', 'model']);
+const NEURAL_KEYS = ['roundEndSamples', 'roundEndExact'];
+
+/** Validate neural search settings (shared section or merged level settings). */
+function validateNeural(n, path) {
+  if (!n || typeof n !== 'object') throw new ConfigError(`Invalid config "${path}": expected an object`);
+  if (!posInt(n.roundEndSamples)) throw new ConfigError(`Invalid config "${path}.roundEndSamples": expected an integer >= 1`);
+  if (!(Number.isInteger(n.roundEndExact) && n.roundEndExact >= 0)) {
+    throw new ConfigError(`Invalid config "${path}.roundEndExact": expected an integer >= 0`);
+  }
+}
+
+/** Neural settings of a level: the level's own values over "ai.neural". */
+function neuralSettings(n, lv) {
+  const out = {};
+  for (const k of NEURAL_KEYS) out[k] = lv[k] !== undefined ? lv[k] : n[k];
+  return out;
+}
 
 /** Monte-Carlo settings of a level: the level's own values over "ai.montecarlo". */
 function mcSettings(mc, lv) {
@@ -41,6 +63,7 @@ export function validateAi(ai, strategies, path = 'ai') {
   }
   strategyRef(strategies, ai.opponentModel, `${path}.opponentModel`);
   const mc = validateMonteCarlo(ai.montecarlo, `${path}.montecarlo`, ConfigError);
+  validateNeural(ai.neural, `${path}.neural`);
   strategyRef(strategies, mc.rolloutSelf, `${path}.montecarlo.rolloutSelf`);
   strategyRef(strategies, mc.rolloutOpponent, `${path}.montecarlo.rolloutOpponent`);
 
@@ -61,6 +84,15 @@ export function validateAi(ai, strategies, path = 'ai') {
     if (!LEVEL_TYPES.includes(lv.type)) throw new ConfigError(`Invalid config "${p}.type": expected one of ${LEVEL_TYPES.join(', ')}`);
     if (lv.type === 'heuristic') {
       strategyRef(strategies, lv.strategy, `${p}.strategy`);
+    } else if (lv.type === 'neural') {
+      // The model file itself is read when the AI starts (models/<model>.json and .bin)
+      if (typeof lv.model !== 'string' || !MODEL_ID.test(lv.model)) {
+        throw new ConfigError(`Invalid config "${p}.model": expected a model file name without extension (letters, digits, . _ -)`);
+      }
+      for (const k of Object.keys(lv)) {
+        if (!NEURAL_LEVEL_KEYS.has(k) && !NEURAL_KEYS.includes(k)) throw new ConfigError(`Invalid config "${p}.${k}": unknown setting`);
+      }
+      validateNeural(neuralSettings(ai.neural, lv), p);
     } else {
       if (!posInt(lv.minWorlds)) throw new ConfigError(`Invalid config "${p}.minWorlds": expected an integer >= 1`);
       if (!posInt(lv.maxWorlds) || lv.maxWorlds < lv.minWorlds) {
@@ -125,6 +157,11 @@ export function createAiPlayer(cfg, levelId, rng, override = {}) {
   if (!lv) throw new Error('Unknown AI level: ' + levelId);
   if (lv.type === 'heuristic') {
     return createHeuristicBot(cfg.strategies[lv.strategy], { rng, opponentModel: cfg.strategies[cfg.ai.opponentModel] });
+  }
+  if (lv.type === 'neural') {
+    const model = getModel(lv.model);
+    if (!model) throw new Error(`Model "${lv.model}" of level ${levelId} is not loaded`);
+    return createNeuralAI({ model, rng, ...neuralSettings(cfg.ai.neural, lv) });
   }
   const mc = mcSettings(cfg.ai.montecarlo, lv);
   return createMonteCarloAI({

@@ -51,12 +51,15 @@ Outils :
 node scripts/simulate.js recommandee prudente 20000 [graine]   # duel de stratégies heuristiques
 node scripts/bench.js [niveau ...] [--games N] [--mode id] [--vs niveau]   # force des niveaux d'IA (dans un mode de jeu, ou en tête-à-tête)
 node scripts/update.js [--restart]                             # mise à jour sur le VPS (docs/INSTALL.md)
+node training/selfplay/run.js --out <dossier> --warmup|--random|--model <fichier> [--games N]   # parties d'entraînement de l'IA neuronale
 ```
 
 ## Organisation
 
 - `src/shared/` : moteur de règles pur (aucune entrée/sortie), utilisé tel quel par le serveur et le navigateur.
 - `src/ai/` : stratégies heuristiques (reprises d'`engine.js`), IA Monte-Carlo, niveaux, simulations.
+- `src/ai/neural/` : IA par réseau de neurones (« Pito le robot ») ; `models/` : ses modèles entraînés ;
+  `training/` : son entraînement (parties jouées par Node, apprentissage en Python).
 - `src/server/` : Express (pages, `/api/config`, `/api/stats`, `/api/achievements`, `/api/profile`, `/health`), WebSocket des salons (`/ws`),
   statistiques, succès et personnalisations dans des fichiers JSON (`data/`).
 - `src/client/` : HTML, CSS et JavaScript sans framework ni compilation ; l'IA tourne dans un Web Worker.
@@ -104,3 +107,13 @@ En Inversé, l'IA heuristique joue en « miroir » (`src/ai/adapt.js`) : c'est u
 Ces mesures utilisent le nombre maximal de mondes, sans limite de temps. Sur un téléphone lent, la limite
 `thinkMs` peut arrêter l'IA avant ce nombre : elle est alors un peu moins forte.
 Le conseil et la revue de fin de manche utilisent le niveau `expert` (réglable dans `ai.advice` et `ai.review`).
+
+### IA par réseau de neurones (en préparation)
+
+Un niveau de type `neural` joue avec un réseau de neurones entraîné en jouant contre lui-même (méthode inspirée de
+TD-Gammon). Pour chaque coup possible, l'IA calcule ses chances de gagner la partie une fois son tour fini : quand
+le coup dépend du hasard (carte piochée, carte cachée retournée), elle fait la moyenne sur toutes les valeurs
+possibles, pondérées par le nombre de cartes de chaque valeur pas encore vues ; le réseau évalue la position
+atteinte, et une fin de manche est comptée exactement. Elle ne lit que ce que son joueur voit. Règles classiques
+seulement (2 joueurs, sans joker, le plus petit total gagne). Réglages : `ai.neural`. Le premier modèle et le niveau
+« Pito le robot » arriveront après l'entraînement (`training/`).

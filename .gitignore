@@ -3,3 +3,6 @@ config.yml
 data/
 *.log
 backups/
+training/config.yml
+training/runs/
+__pycache__/
