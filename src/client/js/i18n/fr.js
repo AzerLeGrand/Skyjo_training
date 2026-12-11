@@ -168,6 +168,13 @@ export const fr = {
   err_serverError: 'Erreur du serveur.',
   err_generic: 'Erreur : {msg}',
   err_badSubscription: 'Abonnement aux notifications invalide.',
+  err_badReaction: 'Réaction inconnue : recharge la page.',
+  err_reactionsOff: 'Les réactions sont désactivées.',
+
+  // Quick reactions (online)
+  reactBtn: 'Réagir',
+  reactTitle: 'Envoyer une réaction',
+  reactClose: 'Fermer',
 
   // Notifications (sent by the server, shown by the phone)
   pushTitle: 'Skyjo, salon {code}',

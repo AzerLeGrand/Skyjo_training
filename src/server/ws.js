@@ -4,8 +4,9 @@
  *                   | { type: 'resume', code, token } | { type: 'action', action }
  *                   | { type: 'ready' } | { type: 'leave' }
  *                   | { type: 'push', subscription } (null to stop) | { type: 'visibility', visible }
+ *                   | { type: 'react', text }
  * Server -> client: { type: 'joined', code, seat, token } | { type: 'state', ... }
- *                   | { type: 'error', code }
+ *                   | { type: 'reaction', text } (sent by the other player) | { type: 'error', code }
  * The server validates every action with the shared engine and sends each player
  * only its own view (no hidden card ever leaves the server).
  */
@@ -33,6 +34,21 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
   function broadcast(room) {
     room.seats.forEach((s, seat) => { if (s && s.conn) send(s.conn, rooms.stateFor(room, seat)); });
     push.check(room);
+  }
+
+  // Quick reactions: only the texts listed in the configuration are relayed
+  const reactions = cfg.online.reactions;
+  const allowedReactions = new Set([...reactions.emojis, ...reactions.phrases]);
+
+  /** Relay a reaction to the other player, if it is allowed and not sent too soon after the previous one. */
+  function react(ws, text) {
+    if (!reactions.enabled) throw new RoomError('reactionsOff');
+    if (typeof text !== 'string' || !allowedReactions.has(text)) throw new RoomError('badReaction');
+    const now = Date.now();
+    if (ws.lastReactionAt && now - ws.lastReactionAt < reactions.cooldownMs) return; // spam: dropped silently
+    ws.lastReactionAt = now;
+    const other = ws.room.seats[1 - ws.seat];
+    if (other && other.conn) send(other.conn, { type: 'reaction', text });
   }
 
   function attach(ws, res) {
@@ -81,6 +97,9 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
           case 'visibility':
             if (!ws.room) throw new RoomError('notInRoom');
             return rooms.setVisible(ws.room, ws.seat, msg.visible !== false);
+          case 'react':
+            if (!ws.room) throw new RoomError('notInRoom');
+            return react(ws, msg.text);
           case 'leave':
             return ws.close();
           default:

@@ -237,6 +237,14 @@ online:
   maxMessageBytes: 4096
   pingIntervalMs: 25000    # detects phones that went to sleep without closing the connection
   reconnectDelaysMs: [500, 1000, 2000, 4000, 8000]  # client retry delays, the last one repeats
+  # Quick reactions during an online game: shown for a moment on the other player's screen.
+  # The server only relays a text that is in one of these two lists.
+  reactions:
+    enabled: true
+    emojis: ["👍", "👏", "😂", "😮", "😅", "😢", "😡", "❤️"]
+    phrases: ["Bien joué !", "Bravo !", "Joli coup", "Aïe !", "Pas de chance", "Oups", "Allez, à toi !", "Revanche ?"]
+    showMs: 2500             # how long a reaction stays on screen
+    cooldownMs: 1500         # anti-spam: minimum delay between two reactions of the same player
 
 # ------------------------------------------------------------------ update (scripts/update.js)
 update:

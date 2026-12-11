@@ -7,6 +7,8 @@
  *  - "choose" step: tap the draw pile to draw, or tap the discard pile then one of your cards;
  *  - "drawn" step: tap one of your cards to swap the drawn card, or tap the discard pile
  *    then a hidden card to discard the drawn card and reveal that card.
+ * Online: a "Réagir" button opens the quick reactions (cfg.online.reactions); a reaction
+ * is shown for a moment over the board of the player who sent it, on both phones.
  */
 import { h, mount } from '../dom.js';
 import { t } from '../i18n/fr.js';
@@ -27,6 +29,12 @@ export function createGameView(root, cfg, controller, nav) {
   let showCounter = false;
   let confirmAbandon = false; // solo: abandon confirmation panel shown
   let header = null;    // score bar of the last render: tells whether the game screen is still shown
+  let reactSheet = false;     // online: reaction picker shown
+  let lastReactAt = 0;        // online: time of the last reaction sent (client side of the anti-spam)
+  const reactCfg = cfg.online && cfg.online.reactions;
+  const reactionsOn = controller.mode === 'online' && !!reactCfg && reactCfg.enabled && typeof controller.react === 'function';
+  // Online: reactions received from the other player are shown over their board
+  if (reactionsOn) controller.onReaction = (text) => showReaction('opp', text);
   const animator = createAnimator(cfg, {
     // Delayed re-render (end of an animation): only if the player has not left the game screen
     rerender: () => { if (header && header.isConnected) render(); }
@@ -196,6 +204,70 @@ export function createGameView(root, cfg, controller, nav) {
         h('button', { type: 'button', on: { click: close } }, t('abandonCancel'))));
   }
 
+  /** Online: button opening the reaction picker (disabled while one of the two players is offline). */
+  function reactButton(extraClass = '') {
+    if (!reactionsOn) return null;
+    const off = !controller.connected() || !controller.opponentConnected();
+    return h('button.react-btn' + extraClass, { type: 'button', disabled: off, on: { click: () => { reactSheet = true; render(); } } }, t('reactBtn'));
+  }
+
+  /** Online: reaction picker, emojis then short phrases; one tap sends and closes. */
+  function reactPanel() {
+    if (!reactionsOn || !reactSheet) return null;
+    const close = () => { reactSheet = false; render(); };
+    const pick = (text) => h('button', { type: 'button', on: { click: () => sendReaction(text) } }, text);
+    return h('div.sheet.react-sheet', { role: 'dialog', 'aria-modal': 'true', on: { click: (e) => { if (e.target === e.currentTarget) close(); } } },
+      h('div.sheet-panel',
+        h('h3', t('reactTitle')),
+        reactCfg.emojis.length ? h('div.react-emojis', reactCfg.emojis.map(pick)) : null,
+        reactCfg.phrases.length ? h('div.react-phrases', reactCfg.phrases.map(pick)) : null,
+        h('button', { type: 'button', on: { click: close } }, t('reactClose'))));
+  }
+
+  function sendReaction(text) {
+    reactSheet = false;
+    const now = Date.now();
+    if (now - lastReactAt >= reactCfg.cooldownMs) {
+      try {
+        controller.react(text);
+        lastReactAt = now;
+        showReaction('me', text);
+      } catch (err) {
+        message = errorText(err);
+      }
+    }
+    render();
+  }
+
+  /**
+   * Show a reaction for cfg.online.reactions.showMs over the board of its sender
+   * ('me' or 'opp'), in a fixed layer that the game re-renders do not touch.
+   */
+  function showReaction(side, text) {
+    let layer = document.querySelector('.react-layer');
+    if (!layer) {
+      layer = h('div.react-layer', { 'aria-live': 'polite' });
+      document.body.append(layer);
+    }
+    const old = layer.querySelector(`.react-bubble[data-side="${side}"]`);
+    if (old) old.remove();
+    const isEmoji = reactCfg.emojis.includes(text);
+    const bubble = h('div.react-bubble' + (isEmoji ? '.emoji' : ''), { 'data-side': side }, text);
+    // Centred over the sender's board; if the game screen is not shown, top or bottom of the screen
+    const anchor = header && header.isConnected ? root.querySelector(side === 'opp' ? '.player.opp' : '.player.me') : null;
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      bubble.style.left = `${r.left + r.width / 2}px`;
+      bubble.style.top = `${r.top + r.height / 2}px`;
+    } else {
+      bubble.style.left = '50%';
+      bubble.style.top = side === 'opp' ? '25%' : '75%';
+    }
+    bubble.style.animationDuration = `${reactCfg.showMs}ms`;
+    layer.append(bubble);
+    setTimeout(() => bubble.remove(), reactCfg.showMs);
+  }
+
   function advisedPos() {
     const a = controller.mode === 'solo' ? controller.advice() : null;
     return a && a.status === 'done' && Number.isInteger(a.action.pos) ? a.action.pos : undefined;
@@ -260,6 +332,8 @@ export function createGameView(root, cfg, controller, nav) {
          h('button', { type: 'button', on: { click: nav.home } }, t('home'))]
       : [peekBtn, h('button.primary', { type: 'button', on: { click: () => { peek = false; tryNext(); } } }, t('nextRound'))];
     if (controller.waitingReady && controller.waitingReady()) actions[actions.length - (over ? 2 : 1)] = h('button', { type: 'button', disabled: true }, t('waitingReady'));
+    const react = reactButton();
+    if (react) actions.push(react);
     return h('div.overlay', h('div.panel', h('h2', title), verdict, h('table.scores', rows), notes, reviewSection(), h('div.actions', actions)));
   }
 
@@ -294,9 +368,10 @@ export function createGameView(root, cfg, controller, nav) {
         markPos: advisedPos(),
         highlightTappable: true,
         ...boardOpts(me)
-      }), h('h3', controller.names[0])),
+      }), h('div.me-name', h('h3', controller.names[0]), reactButton('.react-inline'))),
       counterPanel(view),
       abandonPanel(),
+      reactPanel(),
       showOverlay ? roundOverlay(view) : null);
     animator.play(root);
   }
