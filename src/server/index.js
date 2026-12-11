@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { readConfigData, validateConfig, ConfigError } from './config.js';
 import { createApp } from './http.js';
 import { createRoomManager } from './rooms.js';
+import { createRoomStore } from './roomStore.js';
 import { attachWebSocket } from './ws.js';
 import { makePseudoValidator } from './serverConfig.js';
 import { createStatsStore, validateRecord, roundsFor, StatsError } from './stats.js';
@@ -45,8 +46,11 @@ async function main() {
     }
   });
   const server = createServer(app);
-  // Online games are recorded by the server for both players
+  // Online games are recorded by the server for both players, and the rooms are saved
+  // in online.roomsFile so a game survives a server restart.
+  const roomStore = createRoomStore(cfg.online.roomsFile);
   const rooms = createRoomManager(cfg, {
+    onChange: () => roomStore.save(rooms.snapshot()),
     onGameOver(room) {
       const g = room.game;
       room.seats.forEach((s, p) => {
@@ -62,6 +66,9 @@ async function main() {
       });
     }
   });
+  const restored = rooms.restore(await roomStore.load());
+  if (restored) log.info(`${restored} online room(s) restored from ${cfg.online.roomsFile}`);
+  roomStore.save(rooms.snapshot()); // records the countdown start of the restored rooms
   const ws = attachWebSocket(server, cfg, rooms, pseudoValid);
 
   server.on('error', (err) => {
@@ -76,7 +83,7 @@ async function main() {
     log.info(`${signal} received, shutting down`);
     ws.close();
     rooms.close();
-    server.close(() => stats.flush().then(() => process.exit(0)));
+    server.close(() => Promise.all([stats.flush(), roomStore.flush()]).then(() => process.exit(0)));
     setTimeout(() => process.exit(0), 3000).unref(); // do not hang on open connections
   };
   process.on('SIGINT', () => stop('SIGINT'));

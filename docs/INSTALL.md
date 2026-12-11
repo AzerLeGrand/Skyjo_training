@@ -431,7 +431,7 @@ Le script enchaîne :
 5. la vérification de la configuration avec le nouveau code. Il liste tes réglages perso et te prévient si le dépôt a changé la valeur par défaut d'un réglage que tu as fixé (ta valeur reste appliquée) ;
 6. `pm2 restart skyjo`, puis il attend que l'appli réponde sur `/health` (20 secondes au plus).
 
-Si l'étape 4, 5 ou 6 échoue, le code revient tout seul à la version précédente, relancée si elle avait été arrêtée, et le message dit quoi faire. La mise à jour coupe les parties en ligne en cours : lance-la quand personne ne joue.
+Si l'étape 4, 5 ou 6 échoue, le code revient tout seul à la version précédente, relancée si elle avait été arrêtée, et le message dit quoi faire. Les parties en ligne en cours sont gardées (`data/rooms.json`) : les téléphones se reconnectent seuls après le redémarrage.
 
 Après avoir modifié `config.yml`, pour appliquer le changement (vérification, redémarrage et contrôle compris) :
 
@@ -453,7 +453,7 @@ Regarde ce que le script de migration ferait, sans rien écrire :
 node scripts/slim-config.js --dry-run
 ```
 
-Il retire de `config.yml` les valeurs identiques aux valeurs par défaut actuelles, et aussi les anciennes valeurs par défaut que l'ancien script ne rafraîchissait jamais (repérées dans l'historique git, par exemple `maxWorlds: 150` et `600` des niveaux Difficile et Expert). Tout le reste est gardé comme réglage perso. Si un réglage de la liste « retirée(s) » était voulu, remets-le à la main dans `config.yml` après la migration.
+Il retire de `config.yml` les valeurs identiques aux valeurs par défaut actuelles, et aussi les anciennes valeurs par défaut que l'ancien script ne rafraîchissait jamais (repérées dans l'historique git, par exemple `maxWorlds: 150` et `600` des niveaux Difficile et Expert, ou `online.roomExpiryMs: 300000`, passé à 7 jours). Tout le reste est gardé comme réglage perso. Si un réglage de la liste « retirée(s) » était voulu, remets-le à la main dans `config.yml` après la migration.
 
 Applique la migration (l'ancien fichier est copié dans `config.yml.bak`) :
 
@@ -467,7 +467,7 @@ Relance l'appli avec le nouveau script :
 node scripts/update.js --restart
 ```
 
-Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`). Il n'est pas touché par `git pull` : le dossier `data/` est ignoré par git. Le script de mise à jour en garde aussi une copie dans `backups/`.
+Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`), les parties en ligne en cours dans `data/rooms.json` (valeur de `online.roomsFile`). Ces fichiers ne sont pas touchés par `git pull` : le dossier `data/` est ignoré par git. Le script de mise à jour en garde aussi une copie dans `backups/`.
 
 Pour en faire une sauvegarde sur ton PC, tape cette commande sur ton PC (pas sur le VPS). L'utilisateur `skyjo` n'a pas de mot de passe, on passe donc par `root` :
 

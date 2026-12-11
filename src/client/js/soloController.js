@@ -120,6 +120,7 @@ export function createSoloController(cfg, opts) {
         } else if (game.phase === 'turn' && game.current === AI) {
           const view = getView(game, AI);
           const [action] = await Promise.all([opts.ai.decide(level.id, view), sleep(cfg.ui.aiStepDelayMs)]);
+          if (controller.animationWait) await controller.animationWait(); // set by the game view
           if (destroyed) return;
           const prev = game.phase;
           applyAction(game, AI, action);
@@ -149,6 +150,7 @@ export function createSoloController(cfg, opts) {
       return game.phase === 'turn' && game.current === HUMAN;
     },
     thinking: () => aiBusy,
+    animationWait: null, // () => Promise, resolved when the screen's animations are over
     /** Human action; throws RuleError when illegal (game unchanged). */
     act(action) {
       if (aiBusy && game.phase !== 'setup') throw Object.assign(new Error('notYourTurn'), { code: 'notYourTurn' });

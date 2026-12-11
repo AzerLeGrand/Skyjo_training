@@ -94,3 +94,12 @@ button.card { cursor: pointer; }
 .review ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .review .muted { color: var(--muted); }
 .card.advised { box-shadow: 0 0 0 4px #4ade80; }
+
+/* Animations (src/client/js/animations.js): sprites drawn above the page */
+.anim-hidden { visibility: hidden; }
+.anim-layer { position: fixed; inset: 0; pointer-events: none; z-index: 9; overflow: hidden; }
+.sprite { position: fixed; transform-origin: 50% 50%; transform-style: preserve-3d; will-change: transform; }
+/* no will-change: opacity here: it would flatten the 3D flip and show the card face mirrored */
+.sprite .face { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; font-size: inherit;
+  border-radius: var(--r); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.sprite .face-back { transform: rotateY(180deg); }
