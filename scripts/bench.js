@@ -16,12 +16,14 @@ import { loadConfig, ConfigError } from '../src/server/config.js';
 import { makeRng } from '../src/shared/rng.js';
 import { createHeuristicBot } from '../src/ai/heuristic.js';
 import { createAiPlayer } from '../src/ai/levels.js';
+import { loadLevelModels } from '../src/ai/neural/nodeModels.js';
 import { playBotGame } from '../src/ai/simulate.js';
 import { findMode } from '../src/server/modes.js';
 
 // ------------------------------------------------------------------ worker side
 function runChunk({ levelId, games, seed, baseSeed, firstIndex, modeId, vsLevel }) {
   const cfg = loadConfig();
+  loadLevelModels(cfg); // models of the neural levels (models/)
   const rules = findMode(cfg.modes, modeId).rules;
   const rng = makeRng(seed); // the players' own random choices
   const ai = createAiPlayer(cfg, levelId, rng, { thinkMs: Infinity });

@@ -1,0 +1,31 @@
+# Training of the neural AI ("Pito le robot"): default settings, versioned.
+# Personal settings go in training/config.yml (not versioned), with only the values that
+# differ from this file (merged key by key; a list replaces the default list).
+# The game rules come from the game mode named below, in the application's config.yml.
+
+# ------------------------------------------------------------------ network
+network:
+  # Sizes of the hidden layers (the input and output sizes follow from the encoding).
+  # Small on purpose: the network is evaluated hundreds of times per move, in JavaScript.
+  hidden: [128, 32]
+
+# ------------------------------------------------------------------ self-play
+# Training games played by Node: node training/selfplay/run.js (see training/README.md)
+selfplay:
+  mode: classique          # game mode of config.yml whose rules are played (classic rules only)
+  workers: 0               # worker threads, 0 = one per processor thread, minus one
+  games: 2000              # games per run (--games overrides it)
+  seed: 1                  # base seed: each run derives its own from it and the cycle number
+  # Exploration: with probability epsilon, a decision plays one of the topK best moves at
+  # random instead of the best one (to discover other ways of playing).
+  explore:
+    epsilon: 0.1
+    topK: 3
+  # Move evaluation during the training games (same meaning as "ai.neural" in config.yml,
+  # lower values make the games faster).
+  search:
+    roundEndExact: 1
+    roundEndSamples: 16
+  # Warm-up games (--warmup): both players use this strategy of config.yml, no network needed.
+  warmup:
+    strategy: comptage

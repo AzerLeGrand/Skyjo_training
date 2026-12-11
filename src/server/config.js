@@ -122,6 +122,7 @@ export function publicConfig(cfg) {
       maxThinkMs: cfg.ai.maxThinkMs,
       opponentModel: cfg.ai.opponentModel,
       montecarlo: cfg.ai.montecarlo,
+      neural: cfg.ai.neural,
       levels: cfg.ai.levels,
       advice: cfg.ai.advice,
       review: cfg.ai.review
