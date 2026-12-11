@@ -1,5 +1,14 @@
-# Skyjo configuration. Copy this file to config.yml and adjust it.
-# Every value is required: the program refuses to start if one is missing or invalid.
+# Skyjo default configuration (versioned, updated with the code). Do not edit it on the server:
+# put your personal settings in config.yml, which only needs the values you want to change.
+# Example config.yml:
+#   server:
+#     port: 3001
+#   ai:
+#     levels:
+#       - id: expert        # items of ai.levels are matched by id,
+#         thinkMs: 600      # only the keys you give are changed
+# Any other list given in config.yml replaces the default list entirely.
+# The merged result is validated: the program refuses to start if a value is invalid.
 
 # ------------------------------------------------------------------ rules
 rules:
@@ -215,3 +224,15 @@ online:
   maxMessageBytes: 4096
   pingIntervalMs: 25000    # detects phones that went to sleep without closing the connection
   reconnectDelaysMs: [500, 1000, 2000, 4000, 8000]  # client retry delays, the last one repeats
+
+# ------------------------------------------------------------------ update (scripts/update.js)
+update:
+  pm2Name: skyjo           # pm2 process restarted after the update
+  backupDir: backups       # where each update saves a copy of backupPaths (relative to the app folder)
+  backupKeep: 10           # number of backups kept, the oldest are deleted
+  backupPaths:             # files and folders saved before each update (missing ones are skipped)
+    - config.yml
+    - data
+  healthPath: /health      # address checked after the restart (on server.host and server.port)
+  healthTimeoutMs: 20000   # the update is undone if the app does not answer within this delay
+  healthIntervalMs: 1000   # delay between two checks

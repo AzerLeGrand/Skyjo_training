@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Entry point: load config.yml, start the HTTP server, stop cleanly on SIGINT/SIGTERM.
+ * Entry point: load the configuration (config.default.yml + config.yml), start the HTTP server, stop cleanly on SIGINT/SIGTERM.
  */
 import { createServer } from 'node:http';
-import { loadConfig, ConfigError } from './config.js';
+import { readConfigData, validateConfig, ConfigError } from './config.js';
 import { createApp } from './http.js';
 import { createRoomManager } from './rooms.js';
 import { createRoomStore } from './roomStore.js';
@@ -15,7 +15,10 @@ import { log } from './logger.js';
 async function main() {
   let cfg;
   try {
-    cfg = loadConfig();
+    const info = readConfigData();
+    cfg = validateConfig(info.data);
+    log.info(`Configuration: ${info.overrides.length} personal setting(s) in ${info.file}`);
+    for (const p of info.unknown) log.warn(`Unknown setting ignored in ${info.file}: ${p} (typo, or removed from config.default.yml)`);
   } catch (err) {
     console.error(err instanceof ConfigError ? err.message : err);
     process.exit(1);

@@ -8,7 +8,7 @@ import { validateRules } from '../src/shared/rulesConfig.js';
 import { makeRng } from '../src/shared/rng.js';
 import { createGame, applyAction, getView, legalActions, RuleError } from '../src/shared/rules.js';
 
-const cfg = loadConfig(new URL('../config.example.yml', import.meta.url).pathname);
+const cfg = loadConfig(null);
 const up = (v) => ({ v, up: true, gone: false });
 const down = (v) => ({ v, up: false, gone: false });
 

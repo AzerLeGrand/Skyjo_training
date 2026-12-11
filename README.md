@@ -6,13 +6,12 @@ Skyjo classique à deux joueurs, pensé pour le téléphone :
 - **en ligne** à deux, avec un code de salon court, sans compte. Le serveur garde la partie,
   vérifie chaque coup et n'envoie jamais une carte cachée à l'adversaire.
 
-Interface en français, code et commentaires en anglais. Toute la configuration est dans `config.yml`.
+Interface en français, code et commentaires en anglais. Valeurs par défaut dans `config.default.yml` (versionné) ; réglages perso, facultatifs, dans `config.yml` (seulement les valeurs qui changent).
 
 ## Démarrage local
 
 ```
 npm ci
-cp config.example.yml config.yml
 npm start                 # http://127.0.0.1:3000
 npm test                  # règles, IA, non-régression contre legacy/engine.cjs
 ```
@@ -22,6 +21,7 @@ Outils :
 ```
 node scripts/simulate.js recommandee prudente 20000 [graine]   # duel de stratégies heuristiques
 node scripts/bench.js [niveau ...] [--games N]                 # force des niveaux d'IA
+node scripts/update.js [--restart]                             # mise à jour sur le VPS (docs/INSTALL.md)
 ```
 
 ## Organisation
@@ -35,7 +35,7 @@ node scripts/bench.js [niveau ...] [--games N]                 # force des nivea
 
 ## Niveaux d'IA
 
-`ai.levels` dans `config.yml`. `menu: true` affiche le niveau dans le menu solo.
+`ai.levels` dans `config.default.yml` (à surcharger dans `config.yml`, niveau repéré par son `id`). `menu: true` affiche le niveau dans le menu solo.
 Mesure du 10/12/2026 (`scripts/bench.js`, 200 parties par niveau contre la stratégie recommandée, places alternées, graine 2026) :
 
 | Niveau | Victoires | Intervalle de confiance à 95 % |

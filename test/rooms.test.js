@@ -11,7 +11,7 @@ import { createRoomManager } from '../src/server/rooms.js';
 import { createRoomStore } from '../src/server/roomStore.js';
 import { legalActions } from '../src/shared/rules.js';
 
-const cfg = loadConfig(new URL('../config.example.yml', import.meta.url).pathname);
+const cfg = loadConfig(null);
 
 test('a room in progress is saved and restored with its seats and game', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'skyjo-rooms-'));

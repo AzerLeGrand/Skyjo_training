@@ -151,24 +151,31 @@ Installe les dépendances (`npm ci` installe exactement les versions du fichier 
 npm ci --omit=dev
 ```
 
-Crée ton fichier de configuration à partir du modèle. `config.yml` n'est pas versionné : il reste sur le VPS et n'est jamais écrasé par une mise à jour du code.
+Configuration : les valeurs par défaut sont dans `config.default.yml`, qui est versionné et suit les mises à jour du code. Ne le modifie pas sur le VPS. Tes réglages perso vont dans `config.yml`, qui n'est pas versionné, n'est jamais touché par une mise à jour et ne contient que les valeurs que tu veux changer. Sans `config.yml`, l'appli tourne avec les valeurs par défaut, qui conviennent au VPS :
 
-```
-cp config.example.yml config.yml
-```
+- `server.host` vaut `127.0.0.1` et `server.port` vaut `3000` : l'appli n'est joignable que par nginx, jamais directement depuis Internet. Si tu changes le port, reporte le même numéro dans la configuration nginx de l'étape 6.
+- `server.trustProxy` vaut `true` : l'appli est derrière nginx et lit l'adresse du visiteur dans les en-têtes qu'il transmet.
+- `server.statsFile` vaut `data/stats.json` (relatif au dossier de l'appli, créé automatiquement).
+- `update.pm2Name` vaut `skyjo` : le nom du processus pm2 de l'étape 5, utilisé par le script de mise à jour.
 
-Ouvre-le (`Ctrl+O` puis Entrée pour enregistrer, `Ctrl+X` pour quitter) :
+Pour changer une valeur, crée `config.yml` (`Ctrl+O` puis Entrée pour enregistrer, `Ctrl+X` pour quitter) :
 
 ```
 nano config.yml
 ```
 
-Points à vérifier :
+et mets-y seulement ce qui change, avec la même structure que `config.default.yml`. Exemple :
 
-- Section `server` : `host` doit valoir `127.0.0.1` et `port` doit valoir `3000`. L'appli n'est ainsi joignable que par nginx, jamais directement depuis Internet. Si tu changes le port, reporte le même numéro dans la configuration nginx de l'étape 6.
-- `server.trustProxy` doit rester à `true` : l'appli est derrière nginx et doit lire l'adresse du visiteur dans les en-têtes qu'il transmet.
-- `server.statsFile` : chemin du fichier des statistiques (`data/stats.json` par défaut, relatif au dossier de l'appli, créé automatiquement).
-- Le reste (règles, niveaux de l'IA, durée d'expiration des salons, etc.) a des valeurs par défaut utilisables. L'appli refuse de démarrer, avec un message explicite, si une valeur manque ou est invalide.
+```
+ui:
+  aiStepDelayMs: 500
+ai:
+  levels:
+    - id: expert
+      thinkMs: 600
+```
+
+Dans `ai.levels`, les niveaux sont repérés par leur `id` : seules les clés que tu donnes changent, le reste du niveau garde ses valeurs par défaut. Toute autre liste donnée dans `config.yml` remplace entièrement la liste par défaut. L'appli refuse de démarrer, avec un message explicite, si une valeur est invalide, et signale dans ses messages (`pm2 logs skyjo`) un réglage inconnu (faute de frappe).
 
 ## Étape 5 : lancer l'appli avec pm2
 
@@ -409,51 +416,58 @@ su - skyjo
 cd Skyjo_training
 ```
 
-Récupère le nouveau code :
+Lance la mise à jour :
+
+```
+node scripts/update.js
+```
+
+Le script enchaîne :
+
+1. il refuse de continuer si un fichier du dépôt a été modifié à la main sur le VPS (tes réglages vont dans `config.yml`) ;
+2. `git pull` ; s'il n'y a rien de nouveau, il s'arrête là sans redémarrer l'appli ;
+3. une sauvegarde de `config.yml` et du dossier `data/` dans `backups/<date>_<heure>/` (les 10 dernières sont gardées, réglable dans `update`) ;
+4. `npm ci --omit=dev` si les dépendances ont changé depuis la dernière installation ;
+5. la vérification de la configuration avec le nouveau code. Il liste tes réglages perso et te prévient si le dépôt a changé la valeur par défaut d'un réglage que tu as fixé (ta valeur reste appliquée) ;
+6. `pm2 restart skyjo`, puis il attend que l'appli réponde sur `/health` (20 secondes au plus).
+
+Si l'étape 4, 5 ou 6 échoue, le code revient tout seul à la version précédente, relancée si elle avait été arrêtée, et le message dit quoi faire. Les parties en ligne en cours sont gardées (`data/rooms.json`) : les téléphones se reconnectent seuls après le redémarrage.
+
+Après avoir modifié `config.yml`, pour appliquer le changement (vérification, redémarrage et contrôle compris) :
+
+```
+node scripts/update.js --restart
+```
+
+### Une seule fois : passer de l'ancien config.yml complet aux réglages perso
+
+Jusqu'au 11/12/2026, `config.yml` était une copie complète du modèle (`config.example.yml`, devenu `config.default.yml`). Pour que les changements du dépôt s'appliquent, il ne doit plus garder que tes vrais réglages. Fais-le une fois, avec l'ancienne méthode pour récupérer le nouveau code :
 
 ```
 git pull
 ```
 
-Réinstalle les dépendances si elles ont changé :
+Regarde ce que le script de migration ferait, sans rien écrire :
 
 ```
-npm ci --omit=dev
+node scripts/slim-config.js --dry-run
 ```
 
-Mets à jour ton `config.yml` : l'appli refuse de démarrer si une clé du modèle (`config.example.yml`) manque. Ce script ajoute à `config.yml` les clés manquantes, avec leurs valeurs par défaut, et ne modifie aucune de tes valeurs. Il crée d'abord une copie de sauvegarde `config.yml.bak`. Seul l'espacement avant les commentaires peut changer.
+Il retire de `config.yml` les valeurs identiques aux valeurs par défaut actuelles, et aussi les anciennes valeurs par défaut que l'ancien script ne rafraîchissait jamais (repérées dans l'historique git, par exemple `maxWorlds: 150` et `600` des niveaux Difficile et Expert, ou `online.roomExpiryMs: 300000`, passé à 7 jours). Tout le reste est gardé comme réglage perso. Si un réglage de la liste « retirée(s) » était voulu, remets-le à la main dans `config.yml` après la migration.
 
-Pour voir ce qu'il ajouterait, sans rien écrire :
-
-```
-node scripts/update-config.js --dry-run
-```
-
-Pour l'appliquer :
+Applique la migration (l'ancien fichier est copié dans `config.yml.bak`) :
 
 ```
-node scripts/update-config.js
+node scripts/slim-config.js
 ```
 
-Si des clés ont été ajoutées, ouvre `config.yml` avec `nano` et vérifie leurs valeurs par défaut.
-
-Redémarre l'appli :
+Relance l'appli avec le nouveau script :
 
 ```
-pm2 restart skyjo
+node scripts/update.js --restart
 ```
 
-Vérifie qu'elle est `online` et sans erreur :
-
-```
-pm2 list
-```
-
-```
-pm2 logs skyjo --lines 30
-```
-
-Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`), les parties en ligne en cours dans `data/rooms.json` (valeur de `online.roomsFile`). Ces fichiers ne sont pas touchés par `git pull` : le dossier `data/` est ignoré par git.
+Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`), les parties en ligne en cours dans `data/rooms.json` (valeur de `online.roomsFile`). Ces fichiers ne sont pas touchés par `git pull` : le dossier `data/` est ignoré par git. Le script de mise à jour en garde aussi une copie dans `backups/`.
 
 Pour en faire une sauvegarde sur ton PC, tape cette commande sur ton PC (pas sur le VPS). L'utilisateur `skyjo` n'a pas de mot de passe, on passe donc par `root` :
 
@@ -474,7 +488,7 @@ Si tu changes de version majeure de Node, pm2 doit regénérer son service de d�
 
 ## Dépannage
 
-- **Le site affiche « 502 Bad Gateway »** : nginx fonctionne mais l'appli ne répond pas sur le port 3000. Sous `skyjo`, `pm2 list` doit montrer `online` ; `pm2 logs skyjo` montre l'erreur (souvent une clé manquante ou invalide dans `config.yml`). Vérifie aussi que le port de `config.yml` est le même que dans `/etc/nginx/sites-available/skyjo`.
+- **Le site affiche « 502 Bad Gateway »** : nginx fonctionne mais l'appli ne répond pas sur le port 3000. Sous `skyjo`, `pm2 list` doit montrer `online` ; `pm2 logs skyjo` montre l'erreur (souvent une valeur invalide dans `config.yml`). Vérifie aussi que le port (`server.port`, 3000 par défaut) est le même que dans `/etc/nginx/sites-available/skyjo`.
 - **Les parties en ligne se coupent ou ne démarrent pas, alors que le reste marche** : l'en-tête WebSocket n'est pas transmis. Le WebSocket passe par le chemin `/ws`. Revérifie les lignes `proxy_http_version`, `Upgrade` et `Connection` de l'étape 6, puis `nginx -t` et `systemctl reload nginx`.
 - **Certbot échoue** : le plus souvent, le DNS ne pointe pas encore vers le VPS (voir `getent hosts` à l'étape 8) ou le port 80 est bloqué par un des deux pare-feu (étape 7).
 - **Plus d'accès SSH après `ufw enable`** : tu n'avais pas autorisé le port 22. Depuis le panneau IONOS, utilise la console du serveur (accès direct) pour lancer `ufw allow 22/tcp`.

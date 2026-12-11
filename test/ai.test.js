@@ -11,7 +11,7 @@ import { createHeuristicBot } from '../src/ai/heuristic.js';
 import { unseenPool } from '../src/ai/montecarlo.js';
 import { playBotGame } from '../src/ai/simulate.js';
 
-const cfg = loadConfig(new URL('../config.example.yml', import.meta.url).pathname);
+const cfg = loadConfig(null);
 const mcLevel = cfg.ai.levels.find(l => l.type === 'montecarlo').id;
 const budget = { minWorlds: 5, maxWorlds: 5, thinkMs: Infinity };
 
