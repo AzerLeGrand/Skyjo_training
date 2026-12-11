@@ -184,7 +184,7 @@ export async function reviewDecisions(analyzer, cfg, decisions, onProgress, outc
   let cost = 0;
   for (let i = 0; i < decisions.length; i++) {
     const d = decisions[i];
-    const res = await analyzer.analyze(level, d.view, { minWorlds, maxWorlds, thinkMs, keepSamples: true }, [d.action]);
+    const res = await analyzer.analyze(level, d.view, { minWorlds, maxWorlds, thinkMs, keepSamples: true, noPrune: true, objective: 'scoreDiff' }, [d.action]);
     const chosen = canonicalAction(d.view, d.action);
     const mine = res.candidates.find(c => c.action.type === chosen.type && (c.action.pos ?? null) === (chosen.pos ?? null));
     const best = res.candidates[0];

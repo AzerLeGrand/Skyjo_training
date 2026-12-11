@@ -208,6 +208,18 @@ export function validateMonteCarlo(mc, path, ConfigError) {
   if (typeof mc.switchZ !== 'number' || mc.switchZ < 0) {
     throw new ConfigError(`Invalid config "${path}.switchZ": expected a number >= 0`);
   }
+  const optNum = (k, min) => {
+    if (mc[k] !== undefined && !(typeof mc[k] === 'number' && mc[k] >= min)) {
+      throw new ConfigError(`Invalid config "${path}.${k}": expected a number >= ${min}`);
+    }
+  };
+  optNum('pruneZ', 0);
+  optNum('pruneBatch', 1);
+  optNum('pruneTolerance', 0);
+  optNum('switchMargin', 0);
+  if (mc.pruneBatch !== undefined && !Number.isInteger(mc.pruneBatch)) {
+    throw new ConfigError(`Invalid config "${path}.pruneBatch": expected an integer >= 1`);
+  }
   return mc;
 }
 
@@ -224,10 +236,23 @@ export function validateMonteCarlo(mc, path, ConfigError) {
  * @param {number} opts.thinkMs - time budget per decision (Infinity for reproducible runs).
  * @param {number} opts.switchZ - the AI leaves the rollout policy's own move only when another
  *   move is better by more than switchZ standard errors (0 = always take the best average).
+ * @param {number} [opts.switchMargin] - ... and by more than this many points on average: the
+ *   simulations favour moves that suit the rollout policy's own habits, a bias that more worlds
+ *   do not remove (0 = no minimum).
+ * @param {number} [opts.pruneZ] - adaptive thinking: every pruneBatch worlds, a move that is
+ *   worse than the best one by more than pruneZ standard errors is dropped, and the AI stops
+ *   as soon as one move is left (0 = off: every move gets every world).
+ * @param {number} [opts.pruneBatch] - worlds between two pruning checks.
+ * @param {number} [opts.pruneTolerance] - a move is also dropped when it cannot beat the best
+ *   one by more than this many points (pruneZ standard errors): equivalent moves stop early.
  */
 export function createMonteCarloAI(opts) {
   const { rng, rolloutSelf, rolloutOpponent, objective, gameAwareWeight, minWorlds, maxWorlds, thinkMs } = opts;
   const switchZ = opts.switchZ ?? 0;
+  const switchMargin = opts.switchMargin ?? 0;
+  const pruneZ = opts.pruneZ ?? 0;
+  const pruneBatch = opts.pruneBatch ?? 10;
+  const pruneTolerance = opts.pruneTolerance ?? 0;
   if (typeof rng !== 'function') throw new TypeError('createMonteCarloAI: rng required');
   if (!rolloutSelf || !rolloutOpponent) throw new TypeError('createMonteCarloAI: rollout strategies required');
   if (!OBJECTIVES.includes(objective)) throw new TypeError('createMonteCarloAI: unknown objective');
@@ -239,7 +264,7 @@ export function createMonteCarloAI(opts) {
   const randomRevealer = createHeuristicBot(rolloutSelf, { rng });
 
   /** Play one candidate in a world, finish the round, return the value for player me. */
-  function rollout(world, me, action) {
+  function rollout(world, me, action, obj) {
     applyAction(world, me, action);
     while (world.phase === 'turn') {
       const p = world.current;
@@ -249,7 +274,7 @@ export function createMonteCarloAI(opts) {
     const h = world.history[world.history.length - 1];
     let value = h.scores[1 - me] - h.scores[me];
     if (world.rules.goal === 'highest') value = -value; // the highest score wins
-    if (objective === 'gameAware' && world.phase === 'gameOver') {
+    if (obj === 'gameAware' && world.phase === 'gameOver') {
       value += gameAwareWeight * (world.winner === me ? 1 : world.winner === -1 ? 0 : -1);
     }
     return value;
@@ -258,8 +283,11 @@ export function createMonteCarloAI(opts) {
   /**
    * Evaluate every candidate of the current decision.
    * @param {object} view - player view (phase "turn", this player to move).
-   * @param {object} [budget] - optional override { minWorlds, maxWorlds, thinkMs, keepSamples }.
+   * @param {object} [budget] - optional override { minWorlds, maxWorlds, thinkMs, keepSamples,
+   *   noPrune, objective }.
    *   keepSamples: also return each candidate's value in every world (for paired comparisons).
+   *   noPrune: every move gets every world. objective: value to use instead of the level's
+   *   (the review needs plain round points).
    * @param {object[]} [extra] - actions to evaluate even if pruned (e.g. the move a player chose).
    * @returns {{ candidates: {action: object, mean: number}[], worlds: number, ms: number }}
    *          candidates sorted best first; mean = average (opponent score - my score),
@@ -280,22 +308,61 @@ export function createMonteCarloAI(opts) {
 
     const pool = unseenPool(view);
     const sums = new Array(cands.length).fill(0);
-    const samples = budget.keepSamples ? cands.map(() => []) : null;
+    // Every value is kept when pruning (paired comparisons) or when the caller asks for it
+    const prune = pruneZ > 0 && !budget.noPrune;
+    const obj = budget.objective ?? objective;
+    if (!OBJECTIVES.includes(obj)) throw new Error('analyze: unknown objective ' + obj);
+    const samples = (budget.keepSamples || prune) ? cands.map(() => []) : null;
+    const alive = cands.map(() => true);
+    let aliveCount = cands.length;
+    const counts = new Array(cands.length).fill(0);
     let n = 0;
-    while (n < maxW && (n < minW || now() - t0 < limit)) {
+    while (n < maxW && (n < minW || now() - t0 < limit) && aliveCount > 1) {
       const world = buildWorld(view, pool, rng);
       for (let i = 0; i < cands.length; i++) {
-        const v = rollout(cloneWorld(world), view.you, cands[i]);
+        if (!alive[i]) continue;
+        const v = rollout(cloneWorld(world), view.you, cands[i], obj);
         sums[i] += v;
+        counts[i]++;
         if (samples) samples[i].push(v);
       }
       n++;
+      if (prune && n >= minW && n % pruneBatch === 0) aliveCount = pruneWorse(samples, sums, alive, n);
     }
-    const ranked = cands.map((action, i) => (samples
-      ? { action, mean: sums[i] / n, samples: samples[i] }
-      : { action, mean: sums[i] / n }));
-    ranked.sort((a, b) => b.mean - a.mean);
+    // A move dropped early keeps the mean of its own worlds; it ranks below the survivors
+    const ranked = cands.map((action, i) => {
+      const r = { action, mean: counts[i] ? sums[i] / counts[i] : -Infinity, pruned: !alive[i] };
+      if (budget.keepSamples) r.samples = samples[i];
+      return r;
+    });
+    ranked.sort((a, b) => (a.pruned - b.pruned) || (b.mean - a.mean));
+    if (n === 0) ranked.forEach(r => { if (!Number.isFinite(r.mean)) r.mean = 0; });
     return { candidates: ranked, worlds: n, ms: now() - t0 };
+  }
+
+  /**
+   * Drop the moves that are clearly worse than the current best (paired difference over the
+   * last n worlds, all alive moves share them). Returns the number of moves left.
+   */
+  function pruneWorse(samples, sums, alive, n) {
+    let best = -1;
+    for (let i = 0; i < alive.length; i++) if (alive[i] && (best < 0 || sums[i] > sums[best])) best = i;
+    let left = 0;
+    for (let i = 0; i < alive.length; i++) {
+      if (!alive[i]) continue;
+      if (i !== best) {
+        const a = samples[best], b = samples[i]; // alive moves share the same n worlds
+        let sum = 0, sq = 0;
+        for (let k = 0; k < n; k++) { const d = a[k] - b[k]; sum += d; sq += d * d; }
+        const mean = sum / n;
+        const se = Math.sqrt(Math.max(0, (sq - n * mean * mean) / (n - 1)) / n);
+        // Dropped when clearly worse, or when it cannot be better than the best move by more
+        // than pruneTolerance points (equivalent moves are not worth more thinking)
+        if (mean > 0 && mean > pruneZ * se - pruneTolerance) { alive[i] = false; continue; }
+      }
+      left++;
+    }
+    return left;
   }
 
   const api = {
@@ -309,23 +376,26 @@ export function createMonteCarloAI(opts) {
      * @returns {{ action: object, candidates: object[], worlds: number, ms: number }}
      */
     choose(view, budget = {}) {
-      if (switchZ <= 0) {
+      if (switchZ <= 0 && switchMargin <= 0) {
         const res = analyze(view, budget);
         return { action: res.candidates[0].action, ...res };
       }
       const policy = canonicalAction(view, selfBot.decide(view));
       const res = analyze(view, { ...budget, keepSamples: true }, [policy]);
-      const strip = (r) => ({ ...r, candidates: r.candidates.map(({ action, mean }) => ({ action, mean })) });
+      const strip = (r) => ({ ...r, candidates: r.candidates.map(({ action, mean, pruned }) => ({ action, mean, pruned })) });
       const best = res.candidates[0];
       const base = res.candidates.find(c => sameAction(c.action, policy));
-      if (!base || best === base || !best.samples) return { action: best.action, ...strip(res) };
-      const n = best.samples.length;
+      // A policy move dropped by the pruning test is clearly worse than the best move (or cannot
+      // beat it by more than pruneTolerance): the best move is played
+      if (!base || best === base || !best.samples || base.pruned) return { action: best.action, ...strip(res) };
+      // Paired comparison over the worlds both moves were played in (both alive: the same worlds)
+      const n = Math.min(best.samples.length, base.samples.length);
       if (n < 2) return { action: base.action, ...strip(res) };
       let sum = 0, sq = 0;
       for (let i = 0; i < n; i++) { const d = best.samples[i] - base.samples[i]; sum += d; sq += d * d; }
       const mean = sum / n;
       const se = Math.sqrt(Math.max(0, (sq - n * mean * mean) / (n - 1)) / n);
-      return { action: mean > switchZ * se ? best.action : base.action, ...strip(res) };
+      return { action: mean > switchZ * se && mean > switchMargin ? best.action : base.action, ...strip(res) };
     },
 
     /** Action for the current decision. */

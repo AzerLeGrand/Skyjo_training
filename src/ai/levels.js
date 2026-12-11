@@ -17,6 +17,18 @@ function strategyRef(strategies, name, path) {
 
 const posInt = (v) => Number.isInteger(v) && v >= 1;
 
+/** Settings of a montecarlo level, and the "ai.montecarlo" settings a level can override. */
+const LEVEL_KEYS = new Set(['id', 'label', 'menu', 'type', 'minWorlds', 'maxWorlds', 'thinkMs']);
+const MC_KEYS = ['rolloutSelf', 'rolloutOpponent', 'objective', 'gameAwareWeight', 'switchZ', 'switchMargin',
+  'pruneZ', 'pruneBatch', 'pruneTolerance'];
+
+/** Monte-Carlo settings of a level: the level's own values over "ai.montecarlo". */
+function mcSettings(mc, lv) {
+  const out = {};
+  for (const k of MC_KEYS) out[k] = lv[k] !== undefined ? lv[k] : mc[k];
+  return out;
+}
+
 /**
  * Validate the "ai" section.
  * @param {object} ai - raw section.
@@ -57,6 +69,14 @@ export function validateAi(ai, strategies, path = 'ai') {
       if (!(typeof lv.thinkMs === 'number' && lv.thinkMs > 0 && lv.thinkMs <= ai.maxThinkMs)) {
         throw new ConfigError(`Invalid config "${p}.thinkMs": expected a number in ]0, ai.maxThinkMs]`);
       }
+      // Optional per-level Monte-Carlo settings, over the shared "ai.montecarlo" ones
+      for (const k of Object.keys(lv)) {
+        if (!LEVEL_KEYS.has(k) && !MC_KEYS.includes(k)) throw new ConfigError(`Invalid config "${p}.${k}": unknown setting`);
+      }
+      const merged = mcSettings(mc, lv);
+      validateMonteCarlo(merged, p, ConfigError);
+      strategyRef(strategies, merged.rolloutSelf, `${p}.rolloutSelf`);
+      strategyRef(strategies, merged.rolloutOpponent, `${p}.rolloutOpponent`);
     }
   });
 
@@ -106,7 +126,7 @@ export function createAiPlayer(cfg, levelId, rng, override = {}) {
   if (lv.type === 'heuristic') {
     return createHeuristicBot(cfg.strategies[lv.strategy], { rng, opponentModel: cfg.strategies[cfg.ai.opponentModel] });
   }
-  const mc = cfg.ai.montecarlo;
+  const mc = mcSettings(cfg.ai.montecarlo, lv);
   return createMonteCarloAI({
     rng,
     rolloutSelf: cfg.strategies[mc.rolloutSelf],
@@ -114,6 +134,10 @@ export function createAiPlayer(cfg, levelId, rng, override = {}) {
     objective: mc.objective,
     gameAwareWeight: mc.gameAwareWeight,
     switchZ: mc.switchZ,
+    switchMargin: mc.switchMargin,
+    pruneZ: mc.pruneZ,
+    pruneBatch: mc.pruneBatch,
+    pruneTolerance: mc.pruneTolerance,
     minWorlds: override.minWorlds ?? lv.minWorlds,
     maxWorlds: override.maxWorlds ?? lv.maxWorlds,
     thinkMs: override.thinkMs ?? lv.thinkMs

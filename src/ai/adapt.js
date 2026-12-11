@@ -68,5 +68,11 @@ export function adaptView(view) {
   };
 }
 
+/** A plain number as the adapted view would show it (mirrored in "highest" modes). */
+export function adaptValue(rules, v) {
+  const a = adaptation(rules);
+  return a ? a.map(v) : v;
+}
+
 /** True when the view's rules need an adaptation (to skip the work in classic games). */
 export const needsAdaptation = (rules) => adaptation(rules) !== null;

@@ -49,3 +49,25 @@ test('unseen pool size matches the unknown slots', () => {
   const pool = unseenPool(getView(g, 0));
   assert.equal(pool.length, 24 + g.deck.length); // 2 x 12 hidden cards + draw pile
 });
+
+test('card counting: unseen mean is the mean of the unseen pool', async () => {
+  const { unseenMean } = await import('../src/ai/heuristic.js');
+  const g = createGame(cfg.rules, makeRng(6));
+  for (const p of [0, 1]) for (const pos of [0, 4]) applyAction(g, p, { type: 'reveal', pos });
+  const view = getView(g, g.current);
+  const pool = unseenPool(view);
+  const mean = pool.reduce((s, v) => s + v, 0) / pool.length;
+  assert.ok(Math.abs(unseenMean(view) - mean) < 1e-9);
+});
+
+test('every level of the menu plays a legal move', () => {
+  const g = createGame(cfg.rules, makeRng(12));
+  for (const p of [0, 1]) for (const pos of [0, 4]) applyAction(g, p, { type: 'reveal', pos });
+  for (const lv of cfg.ai.levels.filter(l => l.menu)) {
+    const ai = createAiPlayer(cfg, lv.id, makeRng(3), budget);
+    const game = structuredClone({ ...g, rng: null });
+    game.rules = g.rules;
+    game.rng = makeRng(1);
+    applyAction(game, game.current, ai.decide(getView(game, game.current))); // throws if illegal
+  }
+});
