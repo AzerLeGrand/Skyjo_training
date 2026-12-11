@@ -23,6 +23,26 @@ export function createApp(cfg, deps = {}) {
   app.get('/api/config', (req, res) => res.json(pub));
   app.get('/health', (req, res) => res.json({ ok: true }));
 
+  // Web app manifest: lets the phone install the site with its icon, full screen (PWA)
+  const manifest = {
+    name: cfg.pwa.name,
+    short_name: cfg.pwa.shortName,
+    description: cfg.pwa.description,
+    lang: 'fr',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    orientation: cfg.pwa.orientation,
+    theme_color: cfg.pwa.themeColor,
+    background_color: cfg.pwa.backgroundColor,
+    icons: [
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }
+    ]
+  };
+  app.get('/manifest.webmanifest', (req, res) => res.type('application/manifest+json').json(manifest));
+
   if (deps.routes) deps.routes(app);
 
   // The browser imports the engine and the AI straight from src/ (no build step).
