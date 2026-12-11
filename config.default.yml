@@ -178,6 +178,8 @@ modes:
 #   deny             keep a card instead of discarding it when it would help the opponent
 #   denyMinGain      deny only if the opponent would gain at least this
 #   denyMaxCostRatio deny only if my cost < opponent gain x this ratio
+#   countCards       optional (false by default): estimate an unknown card by the mean of the
+#                    cards not seen yet (card counting) instead of the mean of the full deck
 strategies:
   prudente:
     discardMax: 3
@@ -205,10 +207,27 @@ strategies:
     deny: true
     denyMinGain: 6
     denyMaxCostRatio: 0.5
+  # Tuned automatically by self-play (wins 64 % of the games against "recommandee" as a plain
+  # strategy): counts the cards, closes the round sooner. Used inside the simulations of the
+  # strongest levels.
+  comptage:
+    discardMax: 2
+    drawKeepMax: 2
+    minSwapGain: 8
+    colMode: complete
+    chaseMin: 5
+    chaseBonus: 3
+    closeMode: safe
+    closeMargin: 13
+    maxSacrifice: 10
+    deny: true
+    denyMinGain: 10
+    denyMaxCostRatio: 0.5
+    countCards: true
 
 # ------------------------------------------------------------------ AI
 ai:
-  maxThinkMs: 1000           # hard cap for every level's thinkMs
+  maxThinkMs: 4000           # hard cap for every level's thinkMs
   opponentModel: recommandee # strategy a heuristic level assumes for its opponent (denial rule)
   montecarlo:
     rolloutSelf: recommandee     # how the AI plays itself when finishing a simulated round
@@ -218,33 +237,77 @@ ai:
     objective: scoreDiff
     gameAwareWeight: 30
     # The AI keeps the rollout strategy's own move unless another move is better by more
-    # than switchZ standard errors of the simulations (0 = always the best average)
+    # than switchZ standard errors of the simulations (0 = always the best average).
+    # Needed: left free, the search favours moves that only suit the rollout strategy's habits.
     switchZ: 1.5
+    # ... and by more than switchMargin points on average (0 = no minimum)
+    switchMargin: 0
+    # Adaptive thinking: every pruneBatch worlds (after minWorlds), a move worse than the best
+    # one by more than pruneZ standard errors is dropped, as well as a move that cannot beat it
+    # by more than pruneTolerance points; the AI stops when one move is left (pruneZ 0 = off).
+    pruneZ: 0
+    pruneBatch: 20
+    pruneTolerance: 0
   # AI levels, easiest first. menu: true shows the level in the solo menu; a hidden level
-  # can still serve the advice and the review.
+  # can still serve the advice, the review and the benchmark.
   # heuristic: plays a strategy profile. montecarlo: simulates random ends of round,
   # at least minWorlds and at most maxWorlds sampled worlds, stopping after thinkMs.
+  # A montecarlo level can override any setting of "montecarlo" above (rolloutSelf,
+  # rolloutOpponent, objective, gameAwareWeight, switchZ, switchMargin, pruneZ, pruneBatch,
+  # pruneTolerance).
+  # Strength, measured with node scripts/bench.js <level> --vs ancien-expert (400 games):
+  # see the comments of each level.
   levels:
     - id: facile
       menu: true
       label: Facile
       type: heuristic
-      strategy: prudente
+      strategy: recommandee
     - id: moyen
       menu: true
-      label: Moyen (stratégie recommandée)
-      type: heuristic
-      strategy: recommandee
-    - id: difficile
-      menu: true
-      label: Difficile
+      label: Moyen
       type: montecarlo
       minWorlds: 20
       maxWorlds: 100
       thinkMs: 300
+    - id: difficile
+      menu: true
+      label: Difficile
+      type: montecarlo
+      minWorlds: 50
+      maxWorlds: 600
+      thinkMs: 1500
+      rolloutSelf: comptage
+      rolloutOpponent: comptage
+      pruneZ: 2.5
+      pruneTolerance: 0.3
     - id: expert
       menu: true
       label: Expert
+      type: montecarlo
+      minWorlds: 60
+      maxWorlds: 1000
+      thinkMs: 2500
+      rolloutSelf: comptage
+      rolloutOpponent: comptage
+      pruneZ: 2.5
+      pruneTolerance: 0.3
+    - id: champion
+      menu: true
+      label: Champion du monde
+      type: montecarlo
+      minWorlds: 100
+      maxWorlds: 4000
+      thinkMs: 4000
+      rolloutSelf: comptage
+      rolloutOpponent: comptage
+      pruneZ: 2.5
+      pruneBatch: 25
+      pruneTolerance: 0.2
+    # Reference for the benchmark: the Expert level before the stronger levels (hidden)
+    - id: ancien-expert
+      menu: false
+      label: Ancien Expert
       type: montecarlo
       minWorlds: 50
       maxWorlds: 400
@@ -616,12 +679,19 @@ achievements:
       mode: solo
       levels: [expert]
       result: win
+    - id: beatChampion
+      label: Champion des champions
+      description: Battre l'IA Champion du monde
+      on: game
+      mode: solo
+      levels: [champion]
+      result: win
     - id: streak3
       label: En série
       description: Gagner 3 parties d'affilée contre l'IA, niveau Moyen ou plus
       on: game
       mode: solo
-      levels: [moyen, difficile, expert]
+      levels: [moyen, difficile, expert, champion]
       result: win
       count: 3
       streak: true

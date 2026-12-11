@@ -11,13 +11,50 @@
  * opponentModel: strategy assumed for the opponent by the denial rule
  * (legacy/engine.js used the opponent's real strategy; against a human it is a guess).
  */
-import { deckMean } from '../shared/deck.js';
-import { colSlots, hiddenCount, visibleSum, clearColumns, hiddenSlots } from '../shared/board.js';
+import { deckMean, deckCounts } from '../shared/deck.js';
+import { colSlots, hiddenCount, visibleSum, clearColumns, hiddenSlots, points } from '../shared/board.js';
 import { shuffle } from '../shared/rng.js';
-import { adaptView } from './adapt.js';
+import { adaptView, adaptValue } from './adapt.js';
+
+/** Total points and number of cards of a rules' full deck (cached, rules objects are frozen). */
+const deckTotals = new WeakMap();
+function deckTotalOf(rules) {
+  let t = deckTotals.get(rules);
+  if (!t) {
+    let sum = 0, n = 0;
+    for (const [v, k] of Object.entries(deckCounts(rules))) {
+      sum += points(Number.isNaN(Number(v)) ? v : Number(v), rules) * k;
+      n += k;
+    }
+    t = { sum, n };
+    deckTotals.set(rules, t);
+  }
+  return t;
+}
+
+/**
+ * Card counting: mean points of the cards a player has not seen yet (full deck minus every
+ * face-up card, the whole discard pile and the drawn card). Only public information is used.
+ * Falls back to the deck mean when the view holds no unseen card.
+ * @param {object} view - real (not adapted) view; its discard pile must be complete.
+ */
+export function unseenMean(view) {
+  const rules = view.rules;
+  const t = deckTotalOf(rules);
+  let sum = t.sum, n = t.n;
+  for (const board of view.boards) {
+    for (const s of board) if (s.up && !s.gone) { sum -= points(s.v, rules); n--; }
+  }
+  for (const v of view.discard) { sum -= points(v, rules); n--; }
+  if (view.drawn !== null && view.drawn !== undefined) { sum -= points(view.drawn, rules); n--; }
+  return n > 0 ? sum / n : t.sum / t.n;
+}
 
 /** Estimated value of a slot: real value if visible, deck mean if hidden. */
 function slotEst(s, ev) { return s.up ? s.v : ev; }
+
+/** Reused scratch array of placements() (one call at a time: modules are single-threaded). */
+let colHasCBuffer = [];
 
 /** Column slot indexes per rules object (cached: placements() is the hot path of rollouts). */
 const columnCache = new WeakMap();
@@ -42,32 +79,38 @@ function columnsOf(rules) {
 export function placements(rules, ev, board, c, st, opts) {
   const cols = columnsOf(rules);
   const rows = rules.rows;
+  const nCols = cols.length;
   const cands = [];
-  const colHasC = new Array(cols.length).fill(false);
+  const colHasC = colHasCBuffer.length >= nCols ? colHasCBuffer : (colHasCBuffer = new Array(nCols));
+  const colMode = st.colMode;
 
-  for (let col = 0; col < cols.length; col++) {
+  for (let col = 0; col < nCols; col++) {
     const idx = cols[col];
+    colHasC[col] = false;
     let anyGone = false, eqCount = 0, firstEq = -1;
-    for (const i of idx) {
+    for (let k = 0; k < idx.length; k++) {
+      const i = idx[k];
       const s = board[i];
+      const eq = s.up && s.v === c;
       if (s.gone) anyGone = true;
-      else if (s.up && s.v === c) { colHasC[col] = true; }
-      if (s.up && s.v === c) { eqCount++; if (firstEq < 0) firstEq = i; }
+      else if (eq) colHasC[col] = true;
+      if (eq) { eqCount++; if (firstEq < 0) firstEq = i; }
     }
     if (anyGone) continue;
 
     // 1) Completing a column: two visible c + one other slot
-    if (st.colMode !== 'never' && eqCount === 2) {
+    if (colMode !== 'never' && eqCount === 2) {
       let third = -1;
-      for (const i of idx) if (!(board[i].up && board[i].v === c)) { third = i; break; }
+      for (let k = 0; k < idx.length; k++) { const i = idx[k]; if (!(board[i].up && board[i].v === c)) { third = i; break; } }
       const gain = 2 * c + slotEst(board[third], ev); // whole column disappears
       if (gain > 0) cands.push({ pos: third, gain, kind: 'complete' });
     }
 
     // 2) Chasing: one visible c in the column, build a pair
-    if (st.colMode === 'chase' && eqCount === 1 && c >= st.chaseMin) {
+    if (colMode === 'chase' && eqCount === 1 && c >= st.chaseMin) {
       let bestI = -1, bestVal = 0;
-      for (const i of idx) {
+      for (let k = 0; k < idx.length; k++) {
+        const i = idx[k];
         if (i === firstEq) continue;
         const s = board[i];
         if (s.up && s.v === c) continue;
@@ -79,36 +122,44 @@ export function placements(rules, ev, board, c, st, opts) {
   }
 
   // 3) Replacing a visible card (chaseBonus also penalizes breaking a visible pair)
-  const pairPenalty = st.colMode !== 'never';
+  const pairPenalty = colMode !== 'never';
+  const lastTurn = opts.lastTurn;
+  const minGain = st.minSwapGain;
   for (let i = 0; i < board.length; i++) {
     const s = board[i];
     if (s.gone || !s.up) continue;
     let gain = s.v - c;
     if (pairPenalty) {
-      const col = cols[Math.floor(i / rows)];
-      for (const j of col) {
+      const col = cols[(i / rows) | 0];
+      for (let k = 0; k < col.length; k++) {
+        const j = col[k];
         const t = board[j];
         if (j !== i && !t.gone && t.up && t.v === s.v) { gain -= st.chaseBonus; break; }
       }
     }
-    const ok = opts.lastTurn ? gain > 0 : gain >= st.minSwapGain;
-    if (ok) cands.push({ pos: i, gain, kind: 'swapVisible' });
+    if (lastTurn ? gain > 0 : gain >= minGain) cands.push({ pos: i, gain, kind: 'swapVisible' });
   }
 
   // 4) Replacing a hidden card (prefer a column already holding c)
-  if (opts.lastTurn ? c < ev : c <= opts.hiddenLimit) {
+  if (lastTurn ? c < ev : c <= opts.hiddenLimit) {
     let pos = -1, firstHidden = -1;
     for (let i = 0; i < board.length; i++) {
       const s = board[i];
       if (s.gone || s.up) continue;
       if (firstHidden < 0) firstHidden = i;
-      if (colHasC[Math.floor(i / rows)]) { pos = i; break; }
+      if (colHasC[(i / rows) | 0]) { pos = i; break; }
     }
     if (pos < 0) pos = firstHidden;
     if (pos >= 0) cands.push({ pos, gain: ev - c, kind: 'swapHidden' });
   }
 
-  cands.sort((a, b) => b.gain - a.gain);
+  // Stable insertion sort by gain, best first (few candidates: faster than Array.sort)
+  for (let i = 1; i < cands.length; i++) {
+    const x = cands[i];
+    let j = i - 1;
+    while (j >= 0 && cands[j].gain < x.gain) { cands[j + 1] = cands[j]; j--; }
+    cands[j + 1] = x;
+  }
   return cands;
 }
 
@@ -151,7 +202,9 @@ export function createHeuristicBot(st, opts) {
     chooseInitialReveals(view) { return plain.chooseInitialReveals(view); },
     decide(view) {
       const a = adaptView(view);
-      return botFor(a.mirror).decide(a.view);
+      // Card counting reads the real view (the adapted one keeps only the top of the discard)
+      const ev = st.countCards ? adaptValue(view.rules, unseenMean(view)) : null;
+      return botFor(a.mirror).decide(a.view, ev);
     }
   };
 }
@@ -164,9 +217,12 @@ function createClassicBot(st, opts) {
   const opponentModel = opts.opponentModel || st;
   let ev = null; // deck mean, computed once per rules object
   let evRules = null;
+  let decisionEv = null; // card-counting estimate for the current decision (countCards), else null
   const stats = { denials: 0 };
 
+  /** Estimated value of an unknown card: counted mean if available, else the deck mean. */
   function mean(rules) {
+    if (decisionEv !== null) return decisionEv;
     if (evRules !== rules) { ev = deckMean(rules); evRules = rules; }
     return ev;
   }
@@ -267,8 +323,13 @@ function createClassicBot(st, opts) {
       const order = shuffle([...Array(n).keys()], rng);
       return order.slice(0, view.rules.initialReveals);
     },
-    /** Next action for the turn step shown in the view. */
-    decide(view) {
+    /**
+     * Next action for the turn step shown in the view.
+     * @param {object} view - classic view.
+     * @param {number|null} [countedEv] - mean of the unseen cards (card counting), null = deck mean.
+     */
+    decide(view, countedEv = null) {
+      decisionEv = countedEv;
       if (view.phase !== 'turn' || view.current !== view.you) throw new Error('Bot asked to play out of turn');
       if (view.step === 'choose') return decideChoose(view);
       if (view.step === 'drawn') return decideDrawn(view);

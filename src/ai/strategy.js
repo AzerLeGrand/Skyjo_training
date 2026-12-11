@@ -30,11 +30,15 @@ export function validateStrategy(s, path) {
     throw new ConfigError(`Invalid config "${path}.closeMode": expected one of ${CLOSE_MODES.join(', ')}`);
   }
   if (typeof s.deny !== 'boolean') throw new ConfigError(`Invalid config "${path}.deny": expected a boolean`);
+  if (s.countCards !== undefined && typeof s.countCards !== 'boolean') {
+    throw new ConfigError(`Invalid config "${path}.countCards": expected a boolean`);
+  }
   const out = {};
   for (const f of NUM_FIELDS) out[f] = s[f];
   out.colMode = s.colMode;
   out.closeMode = s.closeMode;
   out.deny = s.deny;
+  out.countCards = s.countCards === true; // optional, false by default
   return Object.freeze(out);
 }
 
