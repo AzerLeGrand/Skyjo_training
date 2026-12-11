@@ -3,6 +3,7 @@
  * Client -> server: { type: 'create', pseudo } | { type: 'join', code, pseudo }
  *                   | { type: 'resume', code, token } | { type: 'action', action }
  *                   | { type: 'ready' } | { type: 'leave' }
+ *                   | { type: 'push', subscription } (null to stop) | { type: 'visibility', visible }
  * Server -> client: { type: 'joined', code, seat, token } | { type: 'state', ... }
  *                   | { type: 'error', code }
  * The server validates every action with the shared engine and sends each player
@@ -11,6 +12,7 @@
 import { WebSocketServer } from 'ws';
 import { RuleError } from '../shared/rules.js';
 import { RoomError } from './rooms.js';
+import { cleanSubscription } from './push.js';
 import { log } from './logger.js';
 
 /**
@@ -18,16 +20,19 @@ import { log } from './logger.js';
  * @param {object} cfg
  * @param {object} rooms - room manager.
  * @param {(p: string) => boolean} pseudoValid
+ * @param {object} push - push notifier: check(room) after each change of a room.
  */
-export function attachWebSocket(server, cfg, rooms, pseudoValid) {
+export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
   const wss = new WebSocketServer({ server, path: cfg.online.wsPath, maxPayload: cfg.online.maxMessageBytes });
 
   function send(ws, msg) {
     if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
   }
 
+  /** Send the new state to both phones, and a notification to a player who must act elsewhere. */
   function broadcast(room) {
     room.seats.forEach((s, seat) => { if (s && s.conn) send(s.conn, rooms.stateFor(room, seat)); });
+    push.check(room);
   }
 
   function attach(ws, res) {
@@ -67,6 +72,15 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid) {
             if (!ws.room) throw new RoomError('notInRoom');
             rooms.ready(ws.room, ws.seat);
             return broadcast(ws.room);
+          case 'push': {
+            if (!ws.room) throw new RoomError('notInRoom');
+            const sub = msg.subscription === null ? null : cleanSubscription(msg.subscription);
+            if (msg.subscription !== null && !sub) throw new RoomError('badSubscription');
+            return rooms.setPush(ws.room, ws.seat, sub);
+          }
+          case 'visibility':
+            if (!ws.room) throw new RoomError('notInRoom');
+            return rooms.setVisible(ws.room, ws.seat, msg.visible !== false);
           case 'leave':
             return ws.close();
           default:

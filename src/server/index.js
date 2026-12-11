@@ -7,6 +7,7 @@ import { readConfigData, validateConfig, ConfigError } from './config.js';
 import { createApp } from './http.js';
 import { createRoomManager } from './rooms.js';
 import { createRoomStore } from './roomStore.js';
+import { createPushNotifier } from './push.js';
 import { attachWebSocket } from './ws.js';
 import { makePseudoValidator } from './serverConfig.js';
 import { createStatsStore, validateRecord, roundsFor, StatsError } from './stats.js';
@@ -27,25 +28,6 @@ async function main() {
   const pseudoValid = makePseudoValidator(cfg.pseudo);
   const stats = await createStatsStore(cfg);
 
-  const app = createApp(cfg, {
-    routes(router) {
-      // Solo games are sent by the browser at the end of the game
-      router.post('/api/stats', (req, res) => {
-        if (!pseudoValid(req.body && req.body.pseudo)) return res.status(400).json({ error: 'badPseudo' });
-        let record;
-        try { record = validateRecord(req.body, cfg); } catch (err) {
-          if (err instanceof StatsError) return res.status(400).json({ error: 'badStats', field: err.message });
-          throw err;
-        }
-        stats.add(req.body.pseudo, record).then(() => res.json({ ok: true }));
-      });
-      router.get('/api/stats/:pseudo', (req, res) => {
-        if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
-        res.json(stats.summary(req.params.pseudo));
-      });
-    }
-  });
-  const server = createServer(app);
   // Online games are recorded by the server for both players, and the rooms are saved
   // in online.roomsFile so a game survives a server restart.
   const roomStore = createRoomStore(cfg.online.roomsFile);
@@ -66,10 +48,32 @@ async function main() {
       });
     }
   });
+  const push = await createPushNotifier(cfg, rooms);
+
+  const app = createApp(cfg, {
+    pushPublicKey: push.publicKey,
+    routes(router) {
+      // Solo games are sent by the browser at the end of the game
+      router.post('/api/stats', (req, res) => {
+        if (!pseudoValid(req.body && req.body.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        let record;
+        try { record = validateRecord(req.body, cfg); } catch (err) {
+          if (err instanceof StatsError) return res.status(400).json({ error: 'badStats', field: err.message });
+          throw err;
+        }
+        stats.add(req.body.pseudo, record).then(() => res.json({ ok: true }));
+      });
+      router.get('/api/stats/:pseudo', (req, res) => {
+        if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        res.json(stats.summary(req.params.pseudo));
+      });
+    }
+  });
+  const server = createServer(app);
   const restored = rooms.restore(await roomStore.load());
   if (restored) log.info(`${restored} online room(s) restored from ${cfg.online.roomsFile}`);
   roomStore.save(rooms.snapshot()); // records the countdown start of the restored rooms
-  const ws = attachWebSocket(server, cfg, rooms, pseudoValid);
+  const ws = attachWebSocket(server, cfg, rooms, pseudoValid, push);
 
   server.on('error', (err) => {
     log.error(`Cannot listen on ${cfg.server.host}:${cfg.server.port}: ${err.message}`);

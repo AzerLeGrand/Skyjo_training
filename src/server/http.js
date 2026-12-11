@@ -11,7 +11,8 @@ const dir = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 /**
  * Build the Express application.
  * @param {object} cfg - validated configuration.
- * @param {object} [deps] - { stats } stats store (optional until stats are enabled).
+ * @param {object} [deps] - routes(app) adds the API routes; pushPublicKey is the server's
+ *                        push key given to the browsers (null when notifications are off).
  */
 export function createApp(cfg, deps = {}) {
   const app = express();
@@ -19,7 +20,7 @@ export function createApp(cfg, deps = {}) {
   app.set('trust proxy', cfg.server.trustProxy);
   app.use(express.json({ limit: cfg.server.maxBodyBytes }));
 
-  const pub = publicConfig(cfg);
+  const pub = { ...publicConfig(cfg), push: { publicKey: deps.pushPublicKey || null } };
   app.get('/api/config', (req, res) => res.json(pub));
   app.get('/health', (req, res) => res.json({ ok: true }));
 

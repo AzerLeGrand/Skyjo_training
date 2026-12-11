@@ -162,6 +162,20 @@ export const fr = {
   err_badMessage: 'Message invalide.',
   err_serverError: 'Erreur du serveur.',
   err_generic: 'Erreur : {msg}',
+  err_badSubscription: 'Abonnement aux notifications invalide.',
+
+  // Notifications (sent by the server, shown by the phone)
+  pushTitle: 'Skyjo, salon {code}',
+  pushJoined: '{name} a rejoint le salon {code} : retourne tes 2 cartes.',
+  pushSetup: 'Nouvelle manche : retourne tes 2 cartes.',
+  pushTurn: 'C\'est ton tour (contre {name}).',
+  pushReady: '{name} est prêt·e pour la manche suivante.',
+  pushRematch: '{name} veut une revanche.',
+  pushEnable: 'Me prévenir quand c\'est mon tour',
+  pushOn: 'Notifications de tour activées sur ce téléphone.',
+  pushNeedInstall: 'Pour être prévenu de ton tour, installe d\'abord l\'appli sur l\'écran d\'accueil et ouvre-la depuis son icône.',
+  pushDenied: 'Notifications refusées. Pour les autoriser : Réglages > Notifications > Skyjo.',
+  pushError: 'Impossible d\'activer les notifications : {msg}',
   aiError: 'L\'IA a rencontré une erreur : {msg}'
 };
 
