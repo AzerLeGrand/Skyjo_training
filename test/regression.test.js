@@ -10,7 +10,7 @@ import { simulateStrategies } from '../src/ai/simulate.js';
 
 const require = createRequire(import.meta.url);
 const legacy = require('../legacy/engine.cjs');
-const cfg = loadConfig(new URL('../config.example.yml', import.meta.url).pathname);
+const cfg = loadConfig(null);
 
 // Legacy strategies use its fixed 1/2 denial factor
 const toLegacy = (s) => { const { denyMaxCostRatio, ...rest } = s; return rest; };

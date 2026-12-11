@@ -1,5 +1,5 @@
 /**
- * Validation of the "server", "pseudo" and "ui" sections of config.yml.
+ * Validation of the "server", "pseudo", "ui", "online" and "update" sections of the configuration.
  */
 import { ConfigError } from '../shared/rulesConfig.js';
 
@@ -70,4 +70,18 @@ export function makePseudoValidator(p) {
     const len = [...s].length;
     return len >= p.minLength && len <= p.maxLength && re.test(s);
   };
+}
+
+/** "update" section: used by scripts/update.js only. */
+export function validateUpdate(u, path = 'update') {
+  req(u && typeof u === 'object', path, 'an object');
+  req(typeof u.pm2Name === 'string' && u.pm2Name.length > 0, `${path}.pm2Name`, 'a pm2 process name');
+  req(typeof u.backupDir === 'string' && u.backupDir.length > 0, `${path}.backupDir`, 'a folder path');
+  req(posInt(u.backupKeep), `${path}.backupKeep`, 'an integer >= 1');
+  req(Array.isArray(u.backupPaths) && u.backupPaths.every((p) => typeof p === 'string' && p.length > 0),
+    `${path}.backupPaths`, 'a list of file or folder paths');
+  req(typeof u.healthPath === 'string' && u.healthPath.startsWith('/'), `${path}.healthPath`, 'a path starting with /');
+  req(posInt(u.healthTimeoutMs), `${path}.healthTimeoutMs`, 'an integer >= 1 (milliseconds)');
+  req(posInt(u.healthIntervalMs), `${path}.healthIntervalMs`, 'an integer >= 1 (milliseconds)');
+  return JSON.parse(JSON.stringify(u));
 }
