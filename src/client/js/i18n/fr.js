@@ -18,6 +18,7 @@ export const fr = {
   chooseLevel: 'Choisis le niveau',
   back: 'Retour',
   home: 'Accueil',
+  installHint: 'Installer l\'appli : sur iPhone, bouton Partager puis « Sur l\'écran d\'accueil » ; sur Android, menu ⋮ puis « Installer l\'appli ».',
 
   // Online lobby
   createRoom: 'Créer un salon',

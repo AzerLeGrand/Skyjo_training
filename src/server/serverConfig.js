@@ -72,6 +72,18 @@ export function validateOnline(o, path = 'online') {
   return { ...o, reconnectDelaysMs: o.reconnectDelaysMs.slice() };
 }
 
+export function validatePwa(p, path = 'pwa') {
+  req(p && typeof p === 'object', path, 'an object');
+  for (const k of ['name', 'shortName', 'description']) {
+    req(typeof p[k] === 'string' && p[k].length > 0, `${path}.${k}`, 'a non-empty text');
+  }
+  for (const k of ['themeColor', 'backgroundColor']) {
+    req(typeof p[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(p[k]), `${path}.${k}`, 'a colour like "#0d0f2a"');
+  }
+  req(['portrait', 'landscape', 'any'].includes(p.orientation), `${path}.orientation`, 'portrait, landscape or any');
+  return { ...p };
+}
+
 /** Pseudo check shared by the HTTP and WebSocket handlers. */
 export function makePseudoValidator(p) {
   const re = new RegExp(p.pattern, 'u');

@@ -75,6 +75,7 @@ button.card { cursor: pointer; }
 .code { font-size: 44px; font-weight: 800; letter-spacing: 8px; text-align: center; margin: 4px 0; }
 .home input.code-input { text-transform: uppercase; letter-spacing: 4px; text-align: center; font-size: 22px; }
 .home .muted { color: var(--muted); text-align: center; margin: 0; }
+.home .small { font-size: 13px; margin-top: 8px; }
 .stats h1 { font-size: 26px; }
 .stats h2 { font-size: 18px; margin: 10px 0 0; }
 .table-wrap { overflow-x: auto; }
