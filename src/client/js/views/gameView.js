@@ -18,7 +18,7 @@
 import { h, mount } from '../dom.js';
 import { t } from '../i18n/fr.js';
 import { cardEl, boardEl, colorClass, cardText, penaltyWords, powerEl, powerName, lineText } from '../render.js';
-import { counterData, reviewLines } from '../aids.js';
+import { counterData, reviewSummary, costText } from '../aids.js';
 import { createAnimator, slotKey } from '../animations.js';
 import { nameTag, colorOf, applyBack } from '../profile.js';
 import { playSound, soundOn, setSoundOn, soundAvailable } from '../sounds.js';
@@ -48,6 +48,8 @@ export function createGameView(root, cfg, controller, nav) {
   // Action mode: power card being played, { index, id, stage, pos }; stage: menu | peekRow |
   // peekCol (tap a card of the line) | swapMine (tap my card) | swapTheirs (tap another player's card)
   let power = null;
+  // End-of-round review: what the player opened, { round, open: null | 'list' | turn number }
+  let reviewUi = { round: null, open: null };
   const reactCfg = cfg.online && cfg.online.reactions;
   const reactionsOn = controller.mode === 'online' && !!reactCfg && reactCfg.enabled && typeof controller.react === 'function';
   // Online: reactions received from the other player are shown over their board
@@ -497,17 +499,83 @@ export function createGameView(root, cfg, controller, nav) {
       h('p.counter-title', t('tapToClose'))));
   }
 
+  /** One reviewed decision: severity badge, cost, the two moves, the position, the reasons. */
+  function reviewCard(it, rv) {
+    const sev = it.severity;
+    const badge = h('span.rv-badge', { style: `background:${sev ? sev.color : rv.display.okColor}` }, sev ? sev.label : t('reviewOk'));
+    const head = h('div.rv-head', badge, h('span.rv-turn', t('reviewTurn', { turn: it.turn })), sev ? h('b.rv-cost', costText(it.cost, rv)) : null);
+    // Position at that moment: red = the slot played, green = the AI's choice
+    // (a move played like the AI: the slot played in green)
+    const marks = (pos) => [it.mineMarks.includes(pos) ? (sev ? 'rv-bad' : 'rv-good') : '', it.bestMarks.includes(pos) ? 'rv-good' : '']
+      .filter((x, i, a) => x && a.indexOf(x) === i).join(' ');
+    const hand = it.hand.v === null ? null : h('div.rv-hand',
+      cardEl(cfg, { v: it.hand.v, up: true, gone: false }),
+      h('span.muted', t(it.hand.from === 'drawn' ? 'reviewHandDrawn' : 'reviewHandDiscard')));
+    return h('div.rv-card',
+      head,
+      h('p.rv-move', t('reviewYou', { what: it.chose })),
+      sev ? h('p.rv-move.rv-best', t('reviewBest', { what: it.best })) : null,
+      h('div.rv-pos', h('div.rv-mini', boardEl(cfg, it.board, { mine: true, marks })), hand),
+      it.reasons.map(r => h('p.rv-why', r.text)));
+  }
+
   function reviewSection() {
     if (controller.mode !== 'solo') return null;
     const r = controller.review();
     if (!r) return null;
     if (r.status === 'running') return h('div.review', h('p.muted', t('reviewRunning', { done: r.done, total: r.total })));
     if (r.status === 'error') return h('div.review', h('p.error', t('reviewError', { msg: r.error })));
-    const lines = reviewLines(r.result, cfg.ai.review.topMoves);
-    const num = (x) => x.toFixed(1).replace('.', ',');
+    const rv = cfg.ai.review;
+    const sum = reviewSummary(r.result, rv);
+    if (reviewUi.round !== r.round) reviewUi = { round: r.round, open: rv.display.collapsed || !sum.mistakes.length ? null : 'list' };
+
+    // Summary line: turns played like the AI, then the mistakes by severity
+    const nTurns = sum.turns.length;
+    const parts = [t(sum.sameTurns === 1 || sum.sameTurns === 0 ? 'reviewSame1' : 'reviewSameN', { same: sum.sameTurns, turns: nTurns })];
+    for (const c of sum.counts) parts.push(`${c.n} ${c.n === 1 ? c.severity.label.toLowerCase() : c.severity.plural}`);
+
+    // The detail (list of mistakes or one turn) is rebuilt in place, so the panel keeps its scroll
+    const detail = h('div.rv-detail');
+    const cells = [];
+    const toggle = h('button.link', { type: 'button' });
+    function fill() {
+      const open = reviewUi.open;
+      let nodes = [];
+      if (open === 'list') {
+        const shown = sum.mistakes.slice(0, rv.topMoves);
+        nodes = shown.map(it => reviewCard(it, rv));
+        if (sum.mistakes.length > shown.length) nodes.push(h('p.muted', t('reviewMore', { n: shown.length })));
+      } else if (open !== null) {
+        const g = sum.turns.find(x => x.turn === open);
+        if (g) nodes = g.items.map(it => reviewCard(it, rv));
+      }
+      detail.replaceChildren(...nodes);
+      cells.forEach(c => c.el.classList.toggle('selected', c.turn === open));
+      toggle.textContent = open === null ? t('reviewShow', { n: sum.mistakes.length }) : t('reviewHide');
+    }
+    const setOpen = (v) => { reviewUi.open = reviewUi.open === v ? null : v; fill(); };
+    toggle.addEventListener('click', () => setOpen(reviewUi.open === null ? 'list' : reviewUi.open));
+
+    // Timeline: one cell per turn, coloured by the worst mistake of the turn
+    const timeline = h('div.rv-timeline', { role: 'group', 'aria-label': t('reviewTimeline') }, sum.turns.map((g) => {
+      const label = g.severity ? t('reviewTurnBad', { turn: g.turn, label: g.severity.label, cost: costText(g.cost, rv) }) : t('reviewTurnOk', { turn: g.turn });
+      const el = h('button.rv-cell', {
+        type: 'button', title: label, 'aria-label': label,
+        style: `background:${g.severity ? g.severity.color : rv.display.okColor}`,
+        on: { click: () => setOpen(g.turn) }
+      }, String(g.turn));
+      cells.push({ turn: g.turn, el });
+      return el;
+    }));
+    fill();
+
     return h('div.review', h('h3', t('reviewTitle')),
-      lines.length ? h('ol', lines.map(l => h('li', l))) : h('p.muted', t('reviewNone')),
-      h('p.muted', t('reviewTotal', { cost: num(r.result.cost), moves: r.result.moves })));
+      h('p.rv-summary', parts.join(' · ')),
+      timeline,
+      sum.recurring.map(x => h('p.rv-recurring', t('reviewRecurring', { text: x }))),
+      sum.mistakes.length ? toggle : h('p.muted', t('reviewNone')),
+      detail,
+      sum.mistakes.length ? h('p.muted.rv-total', t('reviewTotal', { cost: costText(r.result.cost, rv).replace(/^-/, '') })) : null);
   }
 
   /**
@@ -640,6 +708,9 @@ export function createGameView(root, cfg, controller, nav) {
     const boardOpts = (p) => ({ animKey: (pos) => slotKey(p, pos), isHidden: (pos) => animator.hidden(slotKey(p, pos)) });
     header = scoreBar(view);
     const prof = profiles() || [null, null];
+    // The end-of-round panel keeps its scroll position across re-renders (review progress, etc.)
+    const oldPanel = root.querySelector('.overlay .panel');
+    const panelScroll = oldPanel ? oldPanel.scrollTop : 0;
     mount(root,
       header,
       // Game mode other than the default one: its name, so nobody forgets the rules changed
@@ -671,6 +742,8 @@ export function createGameView(root, cfg, controller, nav) {
       zoomPanel(view),
       reactPanel(),
       showOverlay ? roundOverlay(view) : null);
+    const newPanel = panelScroll ? root.querySelector('.overlay .panel') : null;
+    if (newPanel) newPanel.scrollTop = panelScroll;
     animator.play(root);
   }
 

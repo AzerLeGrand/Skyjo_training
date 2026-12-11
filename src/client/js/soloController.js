@@ -71,6 +71,7 @@ export function createSoloController(cfg, opts) {
   async function reviewRound() {
     const round = game.round;
     const list = decisions;
+    const outcome = game.history[game.history.length - 1]; // the round that just ended
     decisions = [];
     turnNo = 0;
     review = { round, status: 'running', done: 0, total: list.length, result: null, error: null };
@@ -78,7 +79,7 @@ export function createSoloController(cfg, opts) {
     try {
       const result = await reviewDecisions(opts.analyzer, cfg, list, (done, total) => {
         if (review && review.round === round) { review.done = done; review.total = total; opts.onChange(); }
-      });
+      }, outcome);
       if (destroyed) return;
       reviewTotals = { cost: reviewTotals.cost + result.cost, moves: reviewTotals.moves + result.moves };
       if (review && review.round === round) review = { ...review, status: 'done', result };

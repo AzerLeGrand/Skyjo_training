@@ -259,11 +259,28 @@ ai:
     minWorlds: 30
     maxWorlds: 300
     thinkMs: 400           # per decision
-    topMoves: 3            # costliest moves shown
+    topMoves: 3            # costliest moves listed under "Voir mes erreurs"
     # A move counts as a mistake only if it loses at least minCost points on average AND
     # the loss is larger than zScore standard errors (otherwise it is simulation noise)
     minCost: 0.5
     zScore: 2
+    # Severity of a mistake, worst first (minCost strictly decreasing): a mistake gets the first
+    # entry whose minCost it reaches, else the last one. label: badge text; plural: used in the
+    # summary line ("2 erreurs"), the singular being label in lower case; color: badge and timeline.
+    severities:
+      - { id: grave, label: Grosse erreur, plural: grosses erreurs, minCost: 10, color: "#e0442e" }
+      - { id: erreur, label: Erreur, plural: erreurs, minCost: 3, color: "#f08c2e" }
+      - { id: imprecision, label: Imprécision, plural: imprécisions, minCost: 0.5, color: "#e9b51c" }
+    reasons:
+      # "Tu laissais ton 11 visible": the best move replaced a visible card of at least this value
+      # (games where the lowest total wins only)
+      highCardMin: 9
+    recurring:
+      minCount: 2          # a reason seen at least this many times in a round is a "défaut récurrent"
+    display:
+      collapsed: true      # detail folded at first (summary, timeline and a button)
+      roundFrom: 10        # costs from this value are shown without decimals
+      okColor: "#3aa65a"   # timeline colour of a turn played like the AI
   # Strength measurement (scripts/bench.js). Monte-Carlo levels run with maxWorlds
   # and no time limit, so results do not depend on the machine.
   benchmark:

@@ -75,6 +75,7 @@ export function validateAi(ai, strategies, path = 'ai') {
   if (!posInt(rv.topMoves)) throw new ConfigError(`Invalid config "${path}.review.topMoves": expected an integer >= 1`);
   if (!(typeof rv.minCost === 'number' && rv.minCost >= 0)) throw new ConfigError(`Invalid config "${path}.review.minCost": expected a number >= 0`);
   if (!(typeof rv.zScore === 'number' && rv.zScore >= 0)) throw new ConfigError(`Invalid config "${path}.review.zScore": expected a number >= 0`);
+  validateReviewDisplay(rv, `${path}.review`, ConfigError);
 
   const b = ai.benchmark;
   if (!b || typeof b !== 'object') throw new ConfigError(`Invalid config "${path}.benchmark": expected an object`);
@@ -117,4 +118,30 @@ export function createAiPlayer(cfg, levelId, rng, override = {}) {
     maxWorlds: override.maxWorlds ?? lv.maxWorlds,
     thinkMs: override.thinkMs ?? lv.thinkMs
   });
+}
+
+const COLOR = /^#[0-9a-fA-F]{3,8}$/;
+const text = (x) => typeof x === 'string' && x.trim() !== '';
+
+/** Severities, reasons, recurring and display settings of the end-of-round review. */
+function validateReviewDisplay(rv, path, ConfigError) {
+  const sv = rv.severities;
+  if (!Array.isArray(sv) || sv.length === 0) throw new ConfigError(`Invalid config "${path}.severities": expected a non-empty list`);
+  const ids = new Set();
+  sv.forEach((s, i) => {
+    const p = `${path}.severities[${i}]`;
+    if (!s || typeof s !== 'object') throw new ConfigError(`Invalid config "${p}": expected an object`);
+    if (!text(s.id) || ids.has(s.id)) throw new ConfigError(`Invalid config "${p}.id": expected a unique non-empty string`);
+    ids.add(s.id);
+    if (!text(s.label) || !text(s.plural)) throw new ConfigError(`Invalid config "${p}": label and plural must be non-empty strings`);
+    if (!(typeof s.minCost === 'number' && s.minCost >= 0)) throw new ConfigError(`Invalid config "${p}.minCost": expected a number >= 0`);
+    if (i > 0 && !(s.minCost < sv[i - 1].minCost)) throw new ConfigError(`Invalid config "${p}.minCost": expected strictly decreasing values, worst severity first`);
+    if (typeof s.color !== 'string' || !COLOR.test(s.color)) throw new ConfigError(`Invalid config "${p}.color": expected a colour like "#e0442e"`);
+  });
+  if (!rv.reasons || typeof rv.reasons.highCardMin !== 'number') throw new ConfigError(`Invalid config "${path}.reasons.highCardMin": expected a number`);
+  if (!rv.recurring || !posInt(rv.recurring.minCount)) throw new ConfigError(`Invalid config "${path}.recurring.minCount": expected an integer >= 1`);
+  const d = rv.display;
+  if (!d || typeof d.collapsed !== 'boolean') throw new ConfigError(`Invalid config "${path}.display.collapsed": expected true or false`);
+  if (!(typeof d.roundFrom === 'number' && d.roundFrom >= 0)) throw new ConfigError(`Invalid config "${path}.display.roundFrom": expected a number >= 0`);
+  if (typeof d.okColor !== 'string' || !COLOR.test(d.okColor)) throw new ConfigError(`Invalid config "${path}.display.okColor": expected a colour like "#3aa65a"`);
 }

@@ -92,7 +92,8 @@ export function powerEl(id, opts = {}) {
  * A board grid.
  * @param {object} cfg
  * @param {object[]} board - board view.
- * @param {object} [opts] - { onTap(pos), isTappable(pos), mine, animKey(pos), isHidden(pos) }
+ * @param {object} [opts] - { onTap(pos), isTappable(pos), mine, animKey(pos), isHidden(pos), markPos,
+ *   marks(pos) -> extra CSS classes of a slot (e.g. the review's red and green marks) }
  */
 export function boardEl(cfg, board, opts = {}) {
   const { rows, columns } = cfg.rules; // the game's rules (see gameConfig in app.js)
@@ -105,7 +106,7 @@ export function boardEl(cfg, board, opts = {}) {
       grid.append(cardEl(cfg, board[pos], {
         onTap: tappable ? () => opts.onTap(pos) : undefined,
         highlight: tappable && opts.highlightTappable,
-        extra: opts.markPos === pos ? 'advised' : undefined,
+        extra: [opts.markPos === pos ? 'advised' : '', opts.marks ? opts.marks(pos) : ''].filter(Boolean).join(' ') || undefined,
         animKey: opts.animKey ? opts.animKey(pos) : undefined,
         hidden: opts.isHidden ? opts.isHidden(pos) : false
       }));
