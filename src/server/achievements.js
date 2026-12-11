@@ -149,6 +149,7 @@ export function evaluate(defs, games) {
     let at = null;
     for (const g of games) {
       if (!inScope(def, g)) continue;
+      if (def.perOpponent && !g.opponent) continue; // games with more than 2 players have no single opponent
       let n = 0;
       if (def.on === 'round') n = g.rounds.filter(r => roundMatches(def.cond, r)).length;
       else n = gameMatches(def.cond, g) ? 1 : 0;

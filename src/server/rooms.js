@@ -1,5 +1,7 @@
 /**
- * Online rooms: a short code, two seats, one authoritative game.
+ * Online rooms: a short code, 2 to online.maxPlayers seats (chosen by the creator), one
+ * authoritative game. The game starts as soon as every seat is taken; nobody can join afterwards
+ * (a rematch keeps the same players). Seats play in their order (seat 0 = creator).
  * A seat is identified by a random token kept by the phone, which lets a player
  * come back after a disconnection (phone asleep, network change). No account, no password.
  * A room is deleted roomExpiryMs after its last player disconnected.
@@ -13,7 +15,8 @@ import { log } from './logger.js';
 
 const count = (v) => Number.isInteger(v) && v >= 0;
 /** Saved series score is readable (rooms saved before the series existed have none). */
-const validSeries = (x) => !!x && Array.isArray(x.wins) && x.wins.length === 2 && x.wins.every(count) && count(x.draws);
+const validSeries = (x, n) => !!x && Array.isArray(x.wins) && x.wins.length === n && x.wins.every(count) && count(x.draws);
+const falses = (n) => new Array(n).fill(false);
 
 /** Error with a stable code sent to the client. */
 export class RoomError extends Error {
@@ -76,20 +79,24 @@ export function createRoomManager(cfg, hooks = {}) {
   }
 
   function startGame(room) {
-    room.game = createGame(cfg.rules, makeRng(randomSeed()));
+    room.game = createGame(cfg.rules, makeRng(randomSeed()), room.seats.length);
     room.gameNo = (room.gameNo || 0) + 1; // tells a rematch apart from the previous game
-    room.ready = [false, false];
+    room.ready = falses(room.seats.length);
     room.recorded = false;
   }
 
-  /** Empty series score: games won by each seat, and draws, in this room. */
-  const newSeries = () => ({ wins: [0, 0], draws: 0 });
+  /**
+   * Empty series score: games won by each seat, and draws, in this room.
+   * 2 players: a tie is a draw. More players: a shared win counts for every winner.
+   */
+  const newSeries = (n) => ({ wins: new Array(n).fill(0), draws: 0 });
 
   /** Count a finished game in the room's series score. */
   function addToSeries(room) {
-    const w = room.game.winner;
-    if (w === -1) room.series.draws++;
-    else room.series.wins[w]++;
+    const g = room.game;
+    const winners = g.winners || (g.winner === -1 ? [] : [g.winner]); // games saved before winners existed
+    if (room.seats.length === 2 && winners.length !== 1) room.series.draws++;
+    else for (const w of winners) room.series.wins[w]++;
   }
 
   function deleteRoom(room) {
@@ -110,25 +117,31 @@ export function createRoomManager(cfg, hooks = {}) {
   }
 
   return {
-    /** Create a room; the creator takes seat 0. */
-    create(pseudo, conn) {
+    /**
+     * Create a room for `players` players (2..online.maxPlayers, 2 if absent); the creator takes seat 0.
+     */
+    create(pseudo, conn, players = 2) {
+      if (!Number.isInteger(players) || players < 2 || players > online.maxPlayers) throw new RoomError('badPlayers');
       if (rooms.size >= online.maxRooms) throw new RoomError('tooManyRooms');
-      const room = { code: newCode(), seats: [{ pseudo, token: newToken(), conn }, null], game: null, ready: [false, false],
-        series: newSeries(), expiry: null, recorded: false, emptySince: null };
+      const seats = new Array(players).fill(null);
+      seats[0] = { pseudo, token: newToken(), conn };
+      const room = { code: newCode(), seats, game: null, ready: falses(players),
+        series: newSeries(players), expiry: null, recorded: false, emptySince: null };
       rooms.set(room.code, room);
       changed();
       return { room, seat: 0, token: room.seats[0].token };
     },
 
-    /** Join a room as the second player; starts the game. */
+    /** Take the first free seat of a room; the game starts when every seat is taken. */
     join(code, pseudo, conn) {
       const room = getRoom(code);
-      if (room.seats[1]) throw new RoomError('roomFull');
-      room.seats[1] = { pseudo, token: newToken(), conn };
-      startGame(room);
+      const seat = room.seats.indexOf(null);
+      if (room.game || seat < 0) throw new RoomError('roomFull');
+      room.seats[seat] = { pseudo, token: newToken(), conn };
+      if (!room.seats.includes(null)) startGame(room);
       scheduleExpiry(room);
       changed();
-      return { room, seat: 1, token: room.seats[1].token };
+      return { room, seat, token: room.seats[seat].token };
     },
 
     /** Take back a seat with its token. */
@@ -155,7 +168,7 @@ export function createRoomManager(cfg, hooks = {}) {
 
     /** Play an action for a seat. Throws RuleError / RoomError. */
     act(room, seat, action) {
-      if (!room.game) throw new RoomError('waitingOpponent');
+      if (!room.game) throw new RoomError('waitingPlayers');
       applyAction(room.game, seat, action);
       if (room.game.phase === 'gameOver' && !room.recorded) {
         room.recorded = true;
@@ -165,7 +178,7 @@ export function createRoomManager(cfg, hooks = {}) {
       changed();
     },
 
-    /** Seat ready for the next round (or a rematch after game over). Both ready -> go. */
+    /** Seat ready for the next round (or a rematch after game over). Everybody ready -> go. */
     ready(room, seat) {
       const g = room.game;
       if (!g || (g.phase !== 'roundOver' && g.phase !== 'gameOver')) throw new RuleError('notRoundOver');
@@ -173,22 +186,28 @@ export function createRoomManager(cfg, hooks = {}) {
       room.ready[seat] = true;
       if (room.ready.every(Boolean)) {
         if (g.phase === 'gameOver') startGame(room);
-        else { startNextRound(g); room.ready = [false, false]; }
+        else { startNextRound(g); room.ready = falses(room.seats.length); }
       }
       changed();
     },
 
     /**
      * A player leaves the room for good (button "Quitter le salon", or cancel while waiting).
-     * The other player is told; the room is deleted once nobody is left in it.
-     * Returns true if the room still exists (the other player must be told).
+     * Before the game starts, the seat is freed for someone else. Once it has started, the
+     * seat stays marked as left: the others are told and the game cannot go on.
+     * The room is deleted once nobody is left in it.
+     * Returns true if the room still exists (the others must be told).
      */
     leave(room, seat) {
-      const s = room.seats[seat];
-      s.left = true;
-      s.conn = null;
-      s.push = null; // no more notifications for this phone
-      room.ready = [false, false];
+      if (!room.game) {
+        room.seats[seat] = null;
+      } else {
+        const s = room.seats[seat];
+        s.left = true;
+        s.conn = null;
+        s.push = null; // no more notifications for this phone
+      }
+      room.ready = falses(room.seats.length);
       const stillHere = room.seats.some(x => x && !x.left);
       if (stillHere) scheduleExpiry(room);
       else deleteRoom(room);
@@ -213,6 +232,7 @@ export function createRoomManager(cfg, hooks = {}) {
         type: 'state',
         code: room.code,
         seat,
+        players: room.seats.length,
         names: room.seats.map(s => (s ? s.pseudo : null)),
         connected: room.seats.map(s => !!(s && s.conn)),
         left: room.seats.map(s => !!(s && s.left)),
@@ -242,15 +262,16 @@ export function createRoomManager(cfg, hooks = {}) {
     restore(list) {
       for (const r of list) {
         try {
-          if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || !r.seats[0]) throw new Error('bad room');
+          if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || r.seats.length < 2 || !r.seats.some(Boolean)) throw new Error('bad room');
+          const n = r.seats.length;
           const room = {
             code: r.code,
             seats: r.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, left: !!s.left, conn: null } : null)),
-            series: validSeries(r.series) ? { wins: r.series.wins.slice(), draws: r.series.draws } : newSeries(),
+            series: validSeries(r.series, n) ? { wins: r.series.wins.slice(), draws: r.series.draws } : newSeries(n),
             gameNo: Number.isInteger(r.gameNo) ? r.gameNo : 0,
             // Same as a resumed solo game: the saved state plus the current rules and a fresh RNG
             game: r.game ? { ...r.game, rules: cfg.rules, rng: makeRng(randomSeed()) } : null,
-            ready: Array.isArray(r.ready) ? r.ready.slice(0, 2) : [false, false],
+            ready: Array.isArray(r.ready) && r.ready.length === n ? r.ready.map(Boolean) : falses(n),
             recorded: !!r.recorded,
             expiry: null,
             emptySince: Number.isFinite(r.emptySince) ? r.emptySince : null
