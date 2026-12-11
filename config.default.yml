@@ -202,6 +202,56 @@ ui:
     - { max: 8, cls: mid }
     - { max: 12, cls: high }
 
+# ------------------------------------------------------------------ player customization
+# Each player picks an avatar, a colour and a card back (screen "Personnaliser").
+# Saved on the server per pseudo, like the stats (no account), and shown to the opponent online.
+profile:
+  enabled: true
+  file: data/profiles.json   # saved choices of every pseudo
+  # Colour of the avatar and of the name on screen
+  colors:
+    - { id: bleu, label: Bleu, value: "#6ea0ff" }
+    - { id: violet, label: Violet, value: "#b28dff" }
+    - { id: rose, label: Rose, value: "#ff7eb6" }
+    - { id: rouge, label: Rouge, value: "#ff6b6b" }
+    - { id: orange, label: Orange, value: "#ffa94d" }
+    - { id: jaune, label: Jaune, value: "#ffd43b" }
+    - { id: vert, label: Vert, value: "#51cf66" }
+    - { id: turquoise, label: Turquoise, value: "#3bc9db" }
+    - { id: gris, label: Gris, value: "#adb5bd" }
+  # Avatars to choose from (in addition to the initial of the pseudo)
+  avatars: ["🐱", "🐶", "🦊", "🐼", "🐨", "🐸", "🐵", "🦁", "🐯", "🐰", "🐻", "🐧",
+            "🦄", "🐙", "🦋", "🐢", "🌸", "🌻", "⭐", "🌙", "🍀", "🔥", "❤️", "🍕"]
+  # Card backs: CSS background of a hidden card, and its border colour.
+  # Each board shows its owner's back; the draw pile shows your own.
+  cardBacks:
+    - id: bleu
+      label: Rayures bleues
+      background: "repeating-linear-gradient(45deg, #2a2f7a 0 6px, #232766 6px 12px)"
+      border: "#5d63b8"
+    - id: rouge
+      label: Rayures rouges
+      background: "repeating-linear-gradient(45deg, #7a2a2f 0 6px, #66232a 6px 12px)"
+      border: "#c06068"
+    - id: damier
+      label: Damier vert
+      background: "repeating-conic-gradient(#1f6a40 0 25%, #164f30 0 50%) 0 0 / 14px 14px"
+      border: "#58b07c"
+    - id: pois
+      label: Pois violets
+      background: "radial-gradient(circle, #9b6fe0 0 2px, transparent 2.5px) 0 0 / 10px 10px, #3b2470"
+      border: "#9a7ad8"
+    - id: noir
+      label: Noir et or
+      background: "repeating-linear-gradient(45deg, rgba(212, 175, 55, .22) 0 1px, transparent 1px 9px), repeating-linear-gradient(-45deg, rgba(212, 175, 55, .22) 0 1px, transparent 1px 9px), #14141b"
+      border: "#d4af37"
+    - id: orange
+      label: Dégradé orange
+      background: "linear-gradient(160deg, #ff9a3c, #c2410c)"
+      border: "#ffd0a0"
+  defaults: { color: bleu, avatar: "", back: bleu }   # avatar "" = initial of the pseudo
+  ai: { color: gris, avatar: "🤖", back: bleu }       # the AI's look in solo (any avatar text)
+
 # ------------------------------------------------------------------ installable app (PWA)
 # Description of the app when it is added to the phone's home screen (manifest file).
 pwa:

@@ -138,6 +138,8 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
   timer.unref();
 
   return {
+    /** A player changed their profile: send the new state of each room they are in. */
+    profileChanged(pseudo) { for (const room of rooms.withPseudo(pseudo)) broadcast(room); },
     close() { clearInterval(timer); wss.close(); }
   };
 }

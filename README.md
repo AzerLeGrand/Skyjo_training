@@ -6,6 +6,9 @@ Skyjo classique à deux joueurs, pensé pour le téléphone :
 - **en ligne** à deux, avec un code de salon court, sans compte. Le serveur garde la partie,
   vérifie chaque coup et n'envoie jamais une carte cachée à l'adversaire ;
   bouton « Réagir » pour envoyer un emoji ou une phrase courte prédéfinis (`online.reactions`) ;
+  revanche en un clic dans le même salon, avec le score de la série (`online.showSeries`) ;
+- **personnalisation** : avatar (emoji ou initiale), couleur et dos des cartes, mémorisés par pseudo
+  sur le serveur et visibles par l'adversaire (`profile`).
 - **succès** à débloquer par pseudo (solo et en ligne), définis dans la section `achievements` de la config.
 
 Interface en français, code et commentaires en anglais. Valeurs par défaut dans `config.default.yml` (versionné) ; réglages perso, facultatifs, dans `config.yml` (seulement les valeurs qui changent).
@@ -30,8 +33,8 @@ node scripts/update.js [--restart]                             # mise à jour su
 
 - `src/shared/` : moteur de règles pur (aucune entrée/sortie), utilisé tel quel par le serveur et le navigateur.
 - `src/ai/` : stratégies heuristiques (reprises d'`engine.js`), IA Monte-Carlo, niveaux, simulations.
-- `src/server/` : Express (pages, `/api/config`, `/api/stats`, `/api/achievements`, `/health`), WebSocket des salons (`/ws`),
-  statistiques dans un fichier JSON.
+- `src/server/` : Express (pages, `/api/config`, `/api/stats`, `/api/achievements`, `/api/profile`, `/health`), WebSocket des salons (`/ws`),
+  statistiques, succès et personnalisations dans des fichiers JSON (`data/`).
 - `src/client/` : HTML, CSS et JavaScript sans framework ni compilation ; l'IA tourne dans un Web Worker.
 - `legacy/engine.cjs` : moteur d'origine, conservé comme référence de non-régression.
 

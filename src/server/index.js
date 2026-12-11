@@ -11,6 +11,7 @@ import { createPushNotifier } from './push.js';
 import { attachWebSocket } from './ws.js';
 import { makePseudoValidator } from './serverConfig.js';
 import { createStatsStore, validateRecord, roundsFor, StatsError } from './stats.js';
+import { createProfileStore, validateProfile, ProfileError } from './profiles.js';
 import { log } from './logger.js';
 
 async function main() {
@@ -27,12 +28,15 @@ async function main() {
 
   const pseudoValid = makePseudoValidator(cfg.pseudo);
   const stats = await createStatsStore(cfg);
+  const profiles = await createProfileStore(cfg);
+  let ws = null; // WebSocket side, attached once the HTTP server exists
 
   // Online games are recorded by the server for both players, and the rooms are saved
   // in online.roomsFile so a game survives a server restart.
   const roomStore = createRoomStore(cfg.online.roomsFile);
   const rooms = createRoomManager(cfg, {
     onChange: () => roomStore.save(rooms.snapshot()),
+    profileOf: cfg.profile.enabled ? (pseudo) => profiles.get(pseudo) : undefined,
     onGameOver(room) {
       const g = room.game;
       room.seats.forEach((s, p) => {
@@ -63,6 +67,24 @@ async function main() {
         }
         stats.add(req.body.pseudo, record).then(() => res.json({ ok: true }));
       });
+      // Player customization, per pseudo (no account, like the stats)
+      router.get('/api/profile/:pseudo', (req, res) => {
+        if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        res.json(profiles.get(req.params.pseudo));
+      });
+      router.put('/api/profile/:pseudo', (req, res) => {
+        if (!cfg.profile.enabled) return res.status(404).json({ error: 'notFound' });
+        if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        let profile;
+        try { profile = validateProfile(req.body, cfg.profile); } catch (err) {
+          if (err instanceof ProfileError) return res.status(400).json({ error: 'badProfile', field: err.field });
+          throw err;
+        }
+        profiles.set(req.params.pseudo, profile).then(() => {
+          ws?.profileChanged(req.params.pseudo); // the opponent sees the change at once
+          res.json(profile);
+        });
+      });
       router.get('/api/stats/:pseudo', (req, res) => {
         if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
         res.json(stats.summary(req.params.pseudo));
@@ -82,7 +104,7 @@ async function main() {
   const restored = rooms.restore(await roomStore.load());
   if (restored) log.info(`${restored} online room(s) restored from ${cfg.online.roomsFile}`);
   roomStore.save(rooms.snapshot()); // records the countdown start of the restored rooms
-  const ws = attachWebSocket(server, cfg, rooms, pseudoValid, push);
+  ws = attachWebSocket(server, cfg, rooms, pseudoValid, push);
 
   server.on('error', (err) => {
     log.error(`Cannot listen on ${cfg.server.host}:${cfg.server.port}: ${err.message}`);
@@ -96,7 +118,7 @@ async function main() {
     log.info(`${signal} received, shutting down`);
     ws.close();
     rooms.close();
-    server.close(() => Promise.all([stats.flush(), roomStore.flush()]).then(() => process.exit(0)));
+    server.close(() => Promise.all([stats.flush(), profiles.flush(), roomStore.flush()]).then(() => process.exit(0)));
     setTimeout(() => process.exit(0), 3000).unref(); // do not hang on open connections
   };
   process.on('SIGINT', () => stop('SIGINT'));

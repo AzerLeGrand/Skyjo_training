@@ -42,6 +42,18 @@ export const fr = {
   waitingReady: 'En attente de l\'adversaire…',
   roundCode: 'Salon {code}',
 
+  // Customization
+  profileBtn: 'Personnaliser',
+  profileTitle: 'Personnaliser',
+  profileAvatar: 'Avatar',
+  profileInitial: 'Initiale',
+  profileColor: 'Couleur',
+  profileBack: 'Dos des cartes',
+  profileSave: 'Enregistrer',
+  profileSaved: 'Enregistré.',
+  profileSaveError: 'Enregistré sur ce téléphone seulement (serveur injoignable).',
+  profileAvatarLabel: 'Avatar {a}',
+
   // Players
   you: 'Toi',
   opponent: 'Adversaire',
