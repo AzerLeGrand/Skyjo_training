@@ -421,11 +421,21 @@ Réinstalle les dépendances si elles ont changé :
 npm ci --omit=dev
 ```
 
-Compare ton `config.yml` au modèle. Comme l'appli refuse de démarrer si une clé manque, il faut copier à la main dans `config.yml` toute clé que le modèle a gagnée. Si la commande n'affiche rien de nouveau de ton côté (lignes `<` présentes uniquement dans `config.example.yml`), il n'y a rien à faire :
+Mets à jour ton `config.yml` : l'appli refuse de démarrer si une clé du modèle (`config.example.yml`) manque. Ce script ajoute à `config.yml` les clés manquantes, avec leurs valeurs par défaut, et ne modifie aucune de tes valeurs. Il crée d'abord une copie de sauvegarde `config.yml.bak`. Seul l'espacement avant les commentaires peut changer.
+
+Pour voir ce qu'il ajouterait, sans rien écrire :
 
 ```
-diff config.example.yml config.yml
+node scripts/update-config.js --dry-run
 ```
+
+Pour l'appliquer :
+
+```
+node scripts/update-config.js
+```
+
+Si des clés ont été ajoutées, ouvre `config.yml` avec `nano` et vérifie leurs valeurs par défaut.
 
 Redémarre l'appli :
 
