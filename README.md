@@ -43,6 +43,8 @@ Mesure du 10/12/2026 (`scripts/bench.js`, 200 parties par niveau contre la strat
 | Facile (profil « prudente ») | 10,5 % | 6,3 % à 14,7 % |
 | Moyen (stratégie recommandée) | 48,0 % | 41,1 % à 54,9 % |
 | Difficile (Monte-Carlo, 100 mondes) | 89,0 % | 84,7 % à 93,3 % |
+| Expert (Monte-Carlo, 400 mondes) | 96,5 % | 94,0 % à 99,0 % |
 
-Le niveau Expert reste masqué tant que sa mesure n'est pas faite.
+Cette mesure utilise le nombre maximal de mondes, sans limite de temps. Sur un téléphone lent, la limite
+`thinkMs` peut arrêter l'IA avant ce nombre : elle est alors un peu moins forte.
 Le conseil et la revue de fin de manche utilisent le niveau `expert` (réglable dans `ai.advice` et `ai.review`).

@@ -124,7 +124,7 @@ ai:
       maxWorlds: 100
       thinkMs: 300
     - id: expert
-      menu: false
+      menu: true
       label: Expert
       type: montecarlo
       minWorlds: 50
