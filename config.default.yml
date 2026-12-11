@@ -332,6 +332,7 @@ online:
   roomExpiryMs: 604800000  # a room is deleted 7 days after its last player disconnected (max 2147483647)
   roomsFile: data/rooms.json   # rooms are saved here: games survive a server restart
   maxRooms: 50
+  maxPlayers: 8            # most players in a room (official rules: 2 to 8); the creator chooses 2..maxPlayers
   maxMessageBytes: 4096
   pingIntervalMs: 25000    # detects phones that went to sleep without closing the connection
   reconnectDelaysMs: [500, 1000, 2000, 4000, 8000]  # client retry delays, the last one repeats

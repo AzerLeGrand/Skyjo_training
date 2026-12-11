@@ -85,8 +85,15 @@ function validateSounds(s, path) {
   }
 }
 
-export function validateOnline(o, path = 'online') {
+/**
+ * @param {object} o - the "online" section.
+ * @param {string} [path]
+ * @param {number} [deckMax] - most players the rules' deck can serve (see deckMaxPlayers).
+ */
+export function validateOnline(o, path = 'online', deckMax = 8) {
   req(o && typeof o === 'object', path, 'an object');
+  req(Number.isInteger(o.maxPlayers) && o.maxPlayers >= 2 && o.maxPlayers <= deckMax, `${path}.maxPlayers`,
+    `an integer between 2 and ${deckMax} (official rules: 8 at most; the deck must deal 12 cards to each player)`);
   req(typeof o.wsPath === 'string' && o.wsPath.startsWith('/'), `${path}.wsPath`, 'a path starting with /');
   req(posInt(o.codeLength), `${path}.codeLength`, 'an integer >= 1');
   req(typeof o.codeAlphabet === 'string' && /^[A-Z0-9]{2,}$/.test(o.codeAlphabet) &&

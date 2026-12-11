@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { validateRules, ConfigError } from '../shared/rulesConfig.js';
+import { deckMaxPlayers } from '../shared/rules.js';
 import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
 import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateProfile, validateUpdate } from './serverConfig.js';
@@ -78,14 +79,15 @@ export function readConfigData(file = configPath(), defaults = readYaml(DEFAULTS
 export function validateConfig(data) {
   const strategies = validateStrategies(data.strategies);
   const ai = validateAi(data.ai, strategies);
+  const rules = validateRules(data.rules);
   return Object.freeze({
-    rules: validateRules(data.rules),
+    rules,
     strategies,
     ai,
     server: validateServer(data.server),
     pseudo: validatePseudo(data.pseudo),
     ui: validateUi(data.ui),
-    online: validateOnline(data.online),
+    online: validateOnline(data.online, 'online', deckMaxPlayers(rules)),
     pwa: validatePwa(data.pwa),
     push: validatePush(data.push),
     profile: validateProfile(data.profile),
@@ -126,6 +128,7 @@ export function publicConfig(cfg) {
     online: {
       wsPath: cfg.online.wsPath,
       codeLength: cfg.online.codeLength,
+      maxPlayers: cfg.online.maxPlayers,
       reconnectDelaysMs: cfg.online.reconnectDelaysMs,
       reactions: cfg.online.reactions
     },

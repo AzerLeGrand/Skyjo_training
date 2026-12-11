@@ -1,12 +1,12 @@
 /**
  * WebSocket side of online play.
- * Client -> server: { type: 'create', pseudo } | { type: 'join', code, pseudo }
+ * Client -> server: { type: 'create', pseudo, players } | { type: 'join', code, pseudo }
  *                   | { type: 'resume', code, token } | { type: 'action', action }
  *                   | { type: 'ready' } | { type: 'leave' }
  *                   | { type: 'push', subscription } (null to stop) | { type: 'visibility', visible }
  *                   | { type: 'react', text }
  * Server -> client: { type: 'joined', code, seat, token } | { type: 'state', ... }
- *                   | { type: 'reaction', text } (sent by the other player) | { type: 'error', code }
+ *                   | { type: 'reaction', text, from } (from: seat of the sender) | { type: 'error', code }
  * The server validates every action with the shared engine and sends each player
  * only its own view (no hidden card ever leaves the server).
  */
@@ -30,7 +30,7 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
     if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
   }
 
-  /** Send the new state to both phones, and a notification to a player who must act elsewhere. */
+  /** Send the new state to every phone, and a notification to a player who must act elsewhere. */
   function broadcast(room) {
     room.seats.forEach((s, seat) => { if (s && s.conn) send(s.conn, rooms.stateFor(room, seat)); });
     push.check(room);
@@ -40,15 +40,16 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
   const reactions = cfg.online.reactions;
   const allowedReactions = new Set([...reactions.emojis, ...reactions.phrases]);
 
-  /** Relay a reaction to the other player, if it is allowed and not sent too soon after the previous one. */
+  /** Relay a reaction to the other players, if it is allowed and not sent too soon after the previous one. */
   function react(ws, text) {
     if (!reactions.enabled) throw new RoomError('reactionsOff');
     if (typeof text !== 'string' || !allowedReactions.has(text)) throw new RoomError('badReaction');
     const now = Date.now();
     if (ws.lastReactionAt && now - ws.lastReactionAt < reactions.cooldownMs) return; // spam: dropped silently
     ws.lastReactionAt = now;
-    const other = ws.room.seats[1 - ws.seat];
-    if (other && other.conn) send(other.conn, { type: 'reaction', text });
+    ws.room.seats.forEach((s, seat) => {
+      if (seat !== ws.seat && s && s.conn) send(s.conn, { type: 'reaction', text, from: ws.seat });
+    });
   }
 
   function attach(ws, res) {
@@ -71,7 +72,7 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
           case 'create':
             if (ws.room) throw new RoomError('alreadyInRoom');
             if (typeof msg.pseudo !== 'string' || !pseudoValid(msg.pseudo)) throw new RoomError('badPseudo');
-            return attach(ws, rooms.create(msg.pseudo.trim(), ws));
+            return attach(ws, rooms.create(msg.pseudo.trim(), ws, msg.players === undefined ? 2 : msg.players));
           case 'join':
             if (ws.room) throw new RoomError('alreadyInRoom');
             if (typeof msg.pseudo !== 'string' || !pseudoValid(msg.pseudo)) throw new RoomError('badPseudo');

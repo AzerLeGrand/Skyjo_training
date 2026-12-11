@@ -1,6 +1,6 @@
 /**
- * Push notifications for online play: "it's your turn", "your opponent joined",
- * "your opponent is ready". No account: each phone gives the server a push subscription
+ * Push notifications for online play: "it's your turn", "a player joined",
+ * "the others are ready". No account: each phone gives the server a push subscription
  * (an address at Apple's, Google's or Mozilla's push service) and the server sends
  * encrypted messages there with the web-push library.
  *
@@ -48,20 +48,31 @@ async function loadKeys(file) {
  */
 export function attentionFor(room, seat) {
   const g = room.game;
-  if (!g) return null;
+  const n = room.seats.length;
+  const duo = n === 2; // 2 players: the texts name the opponent
+  if (!g) {
+    // Room with 3 players or more, still filling up: each arrival is announced to the others
+    const filled = room.seats.filter(Boolean);
+    if (duo || filled.length < 2) return null;
+    const last = filled[filled.length - 1];
+    return { key: `lobby:${filled.length}`, text: t('pushLobby', { name: last.pseudo, code: room.code, n: filled.length, total: n }) };
+  }
   const other = room.seats[1 - seat];
-  const name = other ? other.pseudo : '';
+  const name = duo && other ? other.pseudo : '';
   const base = `${room.gameNo || 0}:${g.round}`;
   if (g.phase === 'setup' && g.revealsDone[seat] < g.rules.initialReveals) {
-    // Seat 0 learns at the same time that the opponent joined (first round of the first game)
-    const joined = seat === 0 && g.round === 1 && (room.gameNo || 0) <= 1;
-    return { key: `${base}:setup`, text: t(joined ? 'pushJoined' : 'pushSetup', { name, code: room.code }) };
+    // First round of the first game: the waiting players learn at the same time that the room is full
+    const joined = g.round === 1 && (room.gameNo || 0) <= 1 && (!duo || seat === 0);
+    const key = joined ? (duo ? 'pushJoined' : 'pushAllJoined') : 'pushSetup';
+    return { key: `${base}:setup`, text: t(key, { name, code: room.code }) };
   }
   if (g.phase === 'turn' && g.current === seat) {
-    return { key: `${base}:turn:${g.turnsPlayed}`, text: t('pushTurn', { name }) };
+    return { key: `${base}:turn:${g.turnsPlayed}`, text: t(duo ? 'pushTurn' : 'pushTurnMulti', { name, code: room.code }) };
   }
-  if ((g.phase === 'roundOver' || g.phase === 'gameOver') && room.ready[1 - seat] && !room.ready[seat]) {
-    return { key: `${base}:ready`, text: t(g.phase === 'gameOver' ? 'pushRematch' : 'pushReady', { name }) };
+  const othersReady = room.ready.every((r, p) => p === seat || r);
+  if ((g.phase === 'roundOver' || g.phase === 'gameOver') && othersReady && !room.ready[seat]) {
+    const key = g.phase === 'gameOver' ? (duo ? 'pushRematch' : 'pushRematchAll') : (duo ? 'pushReady' : 'pushReadyAll');
+    return { key: `${base}:ready`, text: t(key, { name }) };
   }
   return null;
 }

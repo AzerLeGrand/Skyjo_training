@@ -19,16 +19,53 @@ export class StatsError extends Error {
 export const keyOf = (pseudo) => pseudo.trim().toLocaleLowerCase('fr');
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
-/** Per-round summary of a finished game, from the point of view of seat p. */
+/**
+ * Per-round summary of a finished game, from the point of view of seat p.
+ * With more than 2 players, "opp" is the best (lowest) round score of the other players,
+ * so a record keeps the same shape for the stats and the achievements.
+ */
 export function roundsFor(history, p) {
   return history.map(h => ({
     me: h.scores[p],
-    opp: h.scores[1 - p],
+    opp: Math.min(...h.scores.filter((_, i) => i !== p)),
     closer: h.closer === null ? null : h.closer === p ? 'me' : 'opp',
     doubledMe: h.doubled === p,
-    doubledOpp: h.doubled === 1 - p,
+    doubledOpp: h.doubled !== null && h.doubled !== p,
     columns: h.columns[p]
   }));
+}
+
+/**
+ * Online game record of seat p, written by the server at the end of the game.
+ * 2 players: per opponent, a tie is a draw. More players: grouped under "multi",
+ * a shared win is a win for each winner; rank = 1 + players with a strictly lower total;
+ * totals = [my total, best total of the others].
+ * @param {object} game - finished game (phase "gameOver").
+ * @param {string[]} pseudos - pseudo of each seat.
+ * @param {number} p - seat.
+ */
+export function onlineRecord(game, pseudos, p) {
+  const n = pseudos.length;
+  const winners = game.winners || (game.winner === -1 ? [] : [game.winner]); // games saved before winners existed
+  const others = game.totals.filter((_, i) => i !== p);
+  let result;
+  if (n === 2) result = winners.length !== 1 ? 'draw' : winners[0] === p ? 'win' : 'loss';
+  else result = winners.includes(p) ? 'win' : 'loss';
+  const record = {
+    mode: 'online',
+    opponent: n === 2 ? pseudos[1 - p] : null,
+    result,
+    totals: [game.totals[p], Math.min(...others)],
+    rounds: roundsFor(game.history, p),
+    review: null
+  };
+  if (n > 2) {
+    record.players = n;
+    record.opponents = pseudos.filter((_, i) => i !== p);
+    record.rank = 1 + others.filter(t => t < game.totals[p]).length;
+    record.shared = winners.length > 1 && winners.includes(p);
+  }
+  return record;
 }
 
 /**
@@ -62,8 +99,9 @@ export function validateRecord(body, cfg) {
 /** Aggregate a list of game records. */
 export function aggregate(games) {
   const a = { games: games.length, wins: 0, losses: 0, draws: 0, rounds: 0, myPoints: 0, oppPoints: 0,
-    closes: 0, doubled: 0, columns: 0, reviewCost: 0, reviewMoves: 0 };
+    closes: 0, doubled: 0, columns: 0, reviewCost: 0, reviewMoves: 0, ranks: 0, ranked: 0 };
   for (const g of games) {
+    if (Number.isInteger(g.rank)) { a.ranks += g.rank; a.ranked++; }
     if (g.result === 'win') a.wins++; else if (g.result === 'loss') a.losses++; else a.draws++;
     for (const r of g.rounds) {
       a.rounds++;
@@ -82,7 +120,8 @@ export function aggregate(games) {
     closeRate: a.closes / R,
     doubledRate: a.doubled / R,
     columnsPerRound: a.columns / R,
-    avgMoveCost: a.reviewMoves ? a.reviewCost / a.reviewMoves : null
+    avgMoveCost: a.reviewMoves ? a.reviewCost / a.reviewMoves : null,
+    avgRank: a.ranked ? a.ranks / a.ranked : null
   };
 }
 
@@ -162,16 +201,22 @@ export async function createStatsStore(cfg) {
       if (!cfg.achievements.enabled) return [];
       return cfg.achievements.list.filter(d => ids.includes(d.id)).map(d => ({ id: d.id, label: d.label, description: d.description }));
     },
-    /** Aggregated stats of a pseudo: solo per level, online per opponent. */
+    /**
+     * Aggregated stats of a pseudo: solo per level, online per opponent (2 players),
+     * multi = every online game with more than 2 players (null if none).
+     */
     summary(pseudo) {
       const p = data.players[keyOf(pseudo)];
       const games = p ? p.games : [];
       const groups = {};
+      const isMulti = (g) => g.mode === 'online' && g.players > 2;
+      const multi = games.filter(isMulti);
       for (const g of games) {
+        if (isMulti(g)) continue;
         const key = g.mode === 'solo' ? `solo:${g.level}` : `online:${g.opponent}`;
         (groups[key] || (groups[key] = [])).push(g);
       }
-      const out = { pseudo: p ? p.name : pseudo.trim(), solo: {}, online: {} };
+      const out = { pseudo: p ? p.name : pseudo.trim(), solo: {}, online: {}, multi: multi.length ? aggregate(multi) : null };
       for (const [key, list] of Object.entries(groups)) {
         const [mode, name] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
         out[mode][name] = aggregate(list);

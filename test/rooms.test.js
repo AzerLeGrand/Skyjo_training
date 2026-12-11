@@ -96,3 +96,40 @@ test('leaving the room: the opponent is told, no rematch, room deleted when both
   assert.equal(m.count(), 0);
   m.close();
 });
+
+test('room for 3: starts when full, nobody joins afterwards, lobby seat freed on leave', () => {
+  const m = createRoomManager(cfg);
+  const { room } = m.create('Noah', {}, 3);
+  assert.throws(() => m.create('X', {}, 1), (e) => e.code === 'badPlayers');
+  assert.throws(() => m.create('X', {}, cfg.online.maxPlayers + 1), (e) => e.code === 'badPlayers');
+  m.join(room.code, 'Lea', {});
+  assert.equal(room.game, null);
+  m.leave(room, 1); // leaves before the start: the seat is free again
+  assert.equal(room.seats[1], null);
+  m.join(room.code, 'Sam', {});
+  assert.equal(room.game, null);
+  const res = m.join(room.code, 'Lou', {});
+  assert.equal(res.seat, 2);
+  assert.equal(room.game.boards.length, 3);
+  assert.deepEqual(m.stateFor(room, 2).names, ['Noah', 'Sam', 'Lou']);
+  assert.equal(m.stateFor(room, 2).view.boards.length, 3);
+  assert.throws(() => m.join(room.code, 'Zoe', {}), (e) => e.code === 'roomFull');
+  m.close();
+});
+
+test('room for 3 is saved and restored with 3 seats', () => {
+  const a = createRoomManager(cfg);
+  const { room, token } = a.create('Noah', {}, 3);
+  a.join(room.code, 'Lea', {});
+  a.join(room.code, 'Sam', {});
+  for (let p = 0; p < 3; p++) a.act(room, p, legalActions(room.game, p)[0]);
+  const saved = JSON.parse(JSON.stringify(a.snapshot()));
+  a.close();
+  const b = createRoomManager(cfg);
+  assert.equal(b.restore(saved), 1);
+  const res = b.resume(room.code, token, {});
+  assert.equal(res.room.seats.length, 3);
+  assert.deepEqual(res.room.game.revealsDone, [1, 1, 1]);
+  assert.equal(res.room.series.wins.length, 3);
+  b.close();
+});

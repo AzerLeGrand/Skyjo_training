@@ -66,3 +66,14 @@ test('notifies the player whose turn comes, once, unless the game is on screen',
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('room for 3: arrivals announced in the lobby, then the start', () => {
+  const m = createRoomManager(base);
+  const { room } = m.create('Noah', {}, 3);
+  assert.equal(attentionFor(room, 0), null);
+  m.join(room.code, 'Lea', {});
+  assert.match(attentionFor(room, 0).text, /Lea.*2\/3/);
+  m.join(room.code, 'Sam', {});
+  assert.match(attentionFor(room, 1).text, /Tout le monde est là/);
+  m.close();
+});

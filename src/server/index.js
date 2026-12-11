@@ -10,7 +10,7 @@ import { createRoomStore } from './roomStore.js';
 import { createPushNotifier } from './push.js';
 import { attachWebSocket } from './ws.js';
 import { makePseudoValidator } from './serverConfig.js';
-import { createStatsStore, validateRecord, roundsFor, StatsError } from './stats.js';
+import { createStatsStore, validateRecord, onlineRecord, StatsError } from './stats.js';
 import { createProfileStore, validateProfile, ProfileError } from './profiles.js';
 import { log } from './logger.js';
 
@@ -38,18 +38,8 @@ async function main() {
     onChange: () => roomStore.save(rooms.snapshot()),
     profileOf: cfg.profile.enabled ? (pseudo) => profiles.get(pseudo) : undefined,
     onGameOver(room) {
-      const g = room.game;
-      room.seats.forEach((s, p) => {
-        const o = room.seats[1 - p];
-        stats.add(s.pseudo, {
-          mode: 'online',
-          opponent: o.pseudo,
-          result: g.winner === -1 ? 'draw' : g.winner === p ? 'win' : 'loss',
-          totals: [g.totals[p], g.totals[1 - p]],
-          rounds: roundsFor(g.history, p),
-          review: null
-        });
-      });
+      const pseudos = room.seats.map(s => s.pseudo);
+      room.seats.forEach((s, p) => stats.add(s.pseudo, onlineRecord(room.game, pseudos, p)));
     }
   });
   const push = await createPushNotifier(cfg, rooms);
