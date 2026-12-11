@@ -194,6 +194,54 @@ ui:
     revealStaggerMs: 60    # end of round: gap between two hidden cards turned over
     roundEndPauseMs: 700   # end of round: pause after the last animation before the score panel
     easing: ease-out       # CSS easing of every animation
+  # Discreet sounds, synthesized by the browser (no sound file). Each phone has a speaker button
+  # in the game bar; its choice is remembered on the phone.
+  # On iPhone, sounds start after the first tap in the page and follow the silent switch.
+  sounds:
+    enabled: true          # false: no sound at all and no speaker button
+    defaultOn: true        # state of the button on a phone that never used it
+    volume: 0.35           # master volume, 0 to 1
+    ambient: true          # iPhone (iOS 16.4+): obey the silent switch and let the music of other apps play
+    yourTurnSolo: false    # also play "yourTurn" in solo (online it always plays)
+    roundEndFlipGain: 0.5  # volume factor of the cards turned over at the end of a round
+    # Each sound is a list of notes played together (an empty list [] turns that sound off):
+    #   type   sine | triangle | square | sawtooth (a tone) or noise (a short rustle, card noises)
+    #   at     start of the note after the start of the sound (ms)
+    #   ms     duration of the note (quick fade-out included)
+    #   gain   volume of the note, 0 to 1 (multiplied by volume)
+    #   freq   pitch in Hz (noise: centre of the band of the rustle)
+    #   to     optional: pitch (or band) at the end of the note, for a slide
+    #   q      noise only: width of the band (higher = narrower, more "tonal")
+    library:
+      flip:                # a card turned face up
+        - { type: noise, at: 0, ms: 45, gain: 0.6, freq: 3500, q: 1.2 }
+        - { type: noise, at: 25, ms: 40, gain: 0.35, freq: 2200, q: 1.5 }
+      draw:                # a card drawn from the pile
+        - { type: noise, at: 0, ms: 140, gain: 0.35, freq: 900, to: 3200, q: 0.9 }
+      place:               # a card placed on a board (swap, take the discard)
+        - { type: noise, at: 0, ms: 60, gain: 0.5, freq: 1500, q: 1 }
+        - { type: sine, at: 0, ms: 80, gain: 0.4, freq: 200, to: 110 }
+      discard:             # the drawn card thrown on the discard pile
+        - { type: noise, at: 0, ms: 90, gain: 0.4, freq: 2400, to: 1200, q: 1 }
+      clear:               # a column removed
+        - { type: sine, at: 0, ms: 220, gain: 0.35, freq: 659 }
+        - { type: sine, at: 90, ms: 320, gain: 0.35, freq: 988 }
+      yourTurn:            # online: it is your turn
+        - { type: triangle, at: 0, ms: 160, gain: 0.4, freq: 784 }
+        - { type: triangle, at: 120, ms: 260, gain: 0.4, freq: 1047 }
+      roundEnd:            # end of a round (also a drawn game)
+        - { type: triangle, at: 0, ms: 200, gain: 0.35, freq: 523 }
+        - { type: triangle, at: 120, ms: 200, gain: 0.35, freq: 659 }
+        - { type: triangle, at: 240, ms: 380, gain: 0.35, freq: 784 }
+      gameWin:             # you won the game
+        - { type: triangle, at: 0, ms: 180, gain: 0.35, freq: 523 }
+        - { type: triangle, at: 110, ms: 180, gain: 0.35, freq: 659 }
+        - { type: triangle, at: 220, ms: 180, gain: 0.35, freq: 784 }
+        - { type: triangle, at: 330, ms: 500, gain: 0.4, freq: 1047 }
+      gameLose:            # you lost the game
+        - { type: triangle, at: 0, ms: 220, gain: 0.35, freq: 659 }
+        - { type: triangle, at: 160, ms: 220, gain: 0.35, freq: 523 }
+        - { type: triangle, at: 320, ms: 500, gain: 0.35, freq: 392, to: 370 }
   # Card colour by value: first entry whose max is >= the value (CSS classes card-<cls>)
   cardColors:
     - { max: -1, cls: neg }

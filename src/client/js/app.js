@@ -11,6 +11,7 @@ import { createSoloController } from './soloController.js';
 import { createGameView } from './views/gameView.js';
 import { createOnlineController } from './onlineController.js';
 import { isInstalled, pushStatus, enablePush } from './push.js';
+import { initSounds } from './sounds.js';
 
 const root = document.getElementById('app');
 let cfg = null;
@@ -220,6 +221,7 @@ async function boot() {
       h('button', { type: 'button', on: { click: boot } }, t('retry'))));
     return;
   }
+  initSounds(cfg);
   flushPendingStats();
   // Opened from a notification: go straight back to the online game
   if (new URLSearchParams(location.search).has('resume')) {

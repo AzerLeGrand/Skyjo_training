@@ -1,7 +1,7 @@
 /**
  * localStorage helpers. Storage can be unavailable (private mode): every call is guarded.
  */
-const KEYS = { pseudo: 'skyjo.pseudo', solo: 'skyjo.soloGame', online: 'skyjo.onlineSeat' };
+const KEYS = { pseudo: 'skyjo.pseudo', solo: 'skyjo.soloGame', online: 'skyjo.onlineSeat', sound: 'skyjo.sound' };
 
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
@@ -19,5 +19,7 @@ export const store = {
   getSoloGame: () => read(KEYS.solo),
   setSoloGame: (g) => write(KEYS.solo, g),
   getOnlineSeat: () => read(KEYS.online),
-  setOnlineSeat: (s) => write(KEYS.online, s)
+  setOnlineSeat: (s) => write(KEYS.online, s),
+  getSound: () => read(KEYS.sound),         // null = never chosen on this phone
+  setSound: (on) => write(KEYS.sound, on)
 };

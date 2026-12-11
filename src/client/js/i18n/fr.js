@@ -19,6 +19,8 @@ export const fr = {
   back: 'Retour',
   home: 'Accueil',
   abandon: 'Abandonner',
+  soundMute: 'Couper le son',
+  soundUnmute: 'Activer le son',
   abandonTitle: 'Abandonner la partie ?',
   abandonText: 'La partie sera perdue et ne comptera pas dans tes statistiques.',
   abandonConfirm: 'Abandonner',
