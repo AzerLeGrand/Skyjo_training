@@ -52,6 +52,19 @@ rules:
                            # (applies to rows too)
   rowClear:
     enabled: false         # a row of identical face-up cards is removed too (jokers count as any value)
+  # Power cards (Action mode). Effects of this app (the official Skyjo Action list is not
+  # reproduced): peek = look secretly at a row or a column of your grid; swap = exchange one of
+  # your cards with a card of another player, each card keeps its side; double = play two
+  # normal turns right after. Taking a power card or playing one takes the whole turn.
+  powers:
+    enabled: false
+    visible: 4             # power cards face up next to the piles (refilled from the power pile)
+    heldPoints: 10         # each power card still held at the end of a round counts this
+    jokerGrants: true      # revealing a joker during a turn gives a power card
+    cards:                 # copies of each power card in the power pile
+      peek: 4
+      swap: 4
+      double: 4
   closerPenalty:
     enabled: true          # closer's score multiplied if not strictly the best (lowest, or highest if goal: highest)
     factor: 2
@@ -134,6 +147,21 @@ modes:
         closerPenalty:
           factor: 0.5      # the closer's score is halved if another player has a higher or equal score
           rounding: down
+    - id: action
+      label: Action
+      description: "Cartes pouvoir, 5 Étoiles (jokers) et lignes de 4 retirées"
+      enabled: true
+      solo: false          # the AI does not know the power cards
+      soloLevels: []
+      stats: false
+      rules:
+        jokers:
+          count: 5
+          points: 0
+        rowClear:
+          enabled: true
+        powers:
+          enabled: true
 
 # ------------------------------------------------------------------ heuristic strategies
 # Parameters of the heuristic bots (see src/ai/heuristic.js).

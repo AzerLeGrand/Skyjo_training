@@ -50,6 +50,25 @@ button:disabled { opacity: .45; cursor: default; }
 .card-low { background: var(--c-low); }
 .card-mid { background: var(--c-mid); color: #2a2200; }
 .card-high { background: var(--c-high); }
+.card-peek { color: rgba(255,255,255,.75); font-size: calc(var(--cw) * 0.26); text-shadow: 0 1px 2px #000; }
+.board.theirs .card-peek { font-size: calc(var(--cw-opp) * 0.26); }
+/* Action mode: power cards */
+.powers { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px 0; }
+.powers .power-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; align-items: center; }
+.powers .power-label { font-size: 12px; color: var(--muted); }
+.power-card { min-height: 30px; padding: 3px 7px; border-radius: 8px; border: 1.5px solid rgba(255,255,255,.7);
+  font: inherit; font-size: 11px; font-weight: 700; color: #fff; display: inline-grid; place-items: center; }
+.power-peek { background: #2f7d6d; }
+.power-swap { background: #8a4fd1; }
+.power-double { background: #c2410c; }
+.power-back { background: repeating-linear-gradient(45deg, #444a6e 0 5px, #383d5c 5px 10px); }
+button.power-card { cursor: pointer; }
+.power-card.highlight { box-shadow: 0 0 0 3px var(--accent); }
+.power-card.selected { box-shadow: 0 0 0 3px var(--warn); transform: translateY(-2px); }
+.power-panel { text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.power-panel .power-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.power-panel button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; cursor: pointer; }
+.held-line { font-size: 12px; color: var(--muted); text-align: center; margin: 0; }
 .card-joker { background: linear-gradient(135deg, #ffd43b, #ff7eb6 55%, #b28dff); color: #2a1a3a; }
 /* Card back: chosen by each player (config profile.cardBacks, variables set on the board or pile) */
 .card-back { background: var(--back-bg, repeating-linear-gradient(45deg, #2a2f7a 0 6px, #232766 6px 12px)); border-color: var(--back-border, #5d63b8); }
@@ -200,5 +219,5 @@ button.card { cursor: pointer; }
 .zoom .board.theirs .card { width: var(--cw); font-size: calc(var(--cw) * 0.42); border-radius: 10px; border-width: 2px; }
 .scores tr.me-row td { font-weight: 700; }
 /* TV mode: a big screen shows the table, the phone shows only its own board (tv.phoneHidesOpponents) */
-body.tv-watching .player.opp, body.tv-watching .opps { display: none; }
+body.tv-watching .player.opp:not(.swap-target), body.tv-watching .opps:not(.swap-target) { display: none; }
 body.tv-watching .react-bubble:not([data-side="me"]) { left: 50% !important; top: 20% !important; }

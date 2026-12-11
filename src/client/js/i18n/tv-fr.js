@@ -49,6 +49,17 @@ export const tvFr = {
   actDiscardDrawn: '{name} jette le {card} et retourne un {v}.',
   actDiscardOnly: '{name} jette le {card}.',
   actStalled: 'Plus de carte à piocher : la manche s\'arrête.',
+  powersRow: 'Pouvoirs',
+  powerPile: 'Pioche pouvoir : {n}',
+  heldBy: 'Pouvoirs : {list}',
+  starTurn: 'Étoile ! {name} prend une carte pouvoir.',
+  bonusLeft: 'Double tour de {name} : encore {n} tour(s).',
+  actTakePower: '{name} prend la carte {power}.',
+  actTakeStar: 'Étoile : {name} prend la carte {power}.',
+  actDropPower: '{name} défausse {power} sans effet.',
+  actPeek: 'Coup d\'œil : {name} regarde {line} de sa grille.',
+  actSwap: 'Échange : {name} échange une carte avec {target}.',
+  actDouble: 'Double tour : {name} rejoue deux fois.',
 
   // Player badges
   points: '{n} pts',

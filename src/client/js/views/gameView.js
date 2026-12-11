@@ -11,10 +11,13 @@
  * is shown for a moment over the board of the player who sent it, on every phone.
  * More than 2 players (online): the other boards are shown small in a grid, in turn order
  * after this phone's player; the player to move is outlined; a tap enlarges a board.
+ * Action mode (view.powerRow present): a row of power cards under the piles (tap one to take it
+ * instead of drawing), this phone's power cards (tap one to play it or discard it), and after a
+ * revealed star, a power card to take.
  */
 import { h, mount } from '../dom.js';
 import { t } from '../i18n/fr.js';
-import { cardEl, boardEl, colorClass, cardText, penaltyWords } from '../render.js';
+import { cardEl, boardEl, colorClass, cardText, penaltyWords, powerEl, powerName, lineText } from '../render.js';
 import { counterData, reviewLines } from '../aids.js';
 import { createAnimator, slotKey } from '../animations.js';
 import { nameTag, colorOf, applyBack } from '../profile.js';
@@ -42,6 +45,9 @@ export function createGameView(root, cfg, controller, nav) {
   let reactSheet = false;     // online: reaction picker shown
   let lastReactAt = 0;        // online: time of the last reaction sent (client side of the anti-spam)
   let zoomSeat = null;        // more than 2 players: seat whose board is shown enlarged
+  // Action mode: power card being played, { index, id, stage, pos }; stage: menu | peekRow |
+  // peekCol (tap a card of the line) | swapMine (tap my card) | swapTheirs (tap another player's card)
+  let power = null;
   const reactCfg = cfg.online && cfg.online.reactions;
   const reactionsOn = controller.mode === 'online' && !!reactCfg && reactCfg.enabled && typeof controller.react === 'function';
   // Online: reactions received from the other player are shown over their board
@@ -119,6 +125,13 @@ export function createGameView(root, cfg, controller, nav) {
         ? t('actDiscardOnly' + sfx, { card: cv(a.card), name })
         : t('actDiscardDrawn' + sfx, { card: cv(a.card), v: cv(board[a.pos].v), name });
       case 'stalled': return t('actStalled');
+      case 'takePower': return t('actTakePower' + sfx, { power: powerName(a.power), name });
+      case 'takeStar': return t('actTakeStar' + sfx, { power: powerName(a.power), name });
+      case 'dropPower': return t('actDropPower' + sfx, { power: powerName(a.power), name });
+      case 'playPower':
+        if (a.power === 'peek') return t('actPeek' + sfx, { line: lineText(a), name });
+        if (a.power === 'swap') return t('actSwap' + sfx, { target: a.target.player === view.you ? t('swapTargetYou') : seatName(view, a.target.player), name });
+        return t('actDouble' + sfx, { name });
       default: return '';
     }
   }
@@ -133,8 +146,16 @@ export function createGameView(root, cfg, controller, nav) {
     if (view.current !== me || !controller.canAct()) {
       return isMulti(view) && view.current !== me ? t('playerTurn', { name: seatName(view, view.current) }) : t('opponentTurn');
     }
+    if (view.step === 'star') return t('starYou');
+    if (power) {
+      const stageText = { peekRow: 'peekPickRow', peekCol: 'peekPickCol', swapMine: 'swapPickMine', swapTheirs: 'swapPickTheirs' }[power.stage];
+      if (stageText) return t(stageText);
+      return t('powerDesc_' + power.id);
+    }
     const top = view.discard[view.discard.length - 1];
-    if (view.step === 'choose') return selection === 'discard' ? t('discardSelected', { v: cv(top) }) : t('chooseYou');
+    const bonus = view.bonusTurns > 0 ? ' ' + t('bonusLeft', { n: view.bonusTurns }) : '';
+    if (view.step === 'choose' && selection !== 'discard' && view.powerRow) return t('takePowerHint') + bonus;
+    if (view.step === 'choose') return (selection === 'discard' ? t('discardSelected', { v: cv(top) }) : t('chooseYou')) + bonus;
     if (view.step === 'drawn') return selection === 'discardDrawn' ? t('revealAfterDiscard') : t('drawnYou', { v: cv(view.drawn) });
     return '';
   }
@@ -165,11 +186,98 @@ export function createGameView(root, cfg, controller, nav) {
   function onMySlot(pos) {
     const view = controller.view();
     if (view.phase === 'setup') return act({ type: 'reveal', pos });
+    if (power && view.step === 'choose') {
+      if (power.stage === 'peekRow') return playPower({ line: 'row', n: pos % view.rules.rows });
+      if (power.stage === 'peekCol') return playPower({ line: 'col', n: Math.floor(pos / view.rules.rows) });
+      if (power.stage === 'swapMine' || power.stage === 'swapTheirs') {
+        power = { ...power, stage: 'swapTheirs', pos };
+        message = null;
+        return render();
+      }
+      return;
+    }
     if (view.step === 'choose' && selection === 'discard') return act({ type: 'takeDiscard', pos });
     if (view.step === 'drawn') {
       if (selection === 'discardDrawn') return act({ type: 'discardDrawn', pos });
       return act({ type: 'swapDrawn', pos });
     }
+  }
+
+  // ---------------------------------------------------------------- power cards (Action mode)
+
+  /** Play the selected power card with its parameters. */
+  function playPower(params) {
+    const p = power;
+    power = null;
+    act({ type: 'playPower', index: p.index, ...params });
+  }
+
+  /** Another player's card tapped while choosing the card to take with "swap". */
+  function onTheirSlot(player, pos) {
+    if (!power || power.stage !== 'swapTheirs') return;
+    playPower({ pos: power.pos, target: { player, pos } });
+  }
+
+  const myChoose = (view) => view.phase === 'turn' && view.current === view.you && controller.canAct() && view.step === 'choose';
+
+  /** Power row, power pile (after a star) and this phone's power cards; null outside Action mode. */
+  function powersSection(view) {
+    if (!view.powerRow) return null;
+    const me = view.you;
+    const canTake = myChoose(view) && !power && !selection;
+    const star = view.phase === 'turn' && view.current === me && controller.canAct() && view.step === 'star';
+    const row = view.powerRow.map((id, index) => powerEl(id, {
+      onTap: canTake ? () => act({ type: 'takePower', index }) : star ? () => act({ type: 'takeStar', index }) : undefined,
+      highlight: canTake || star
+    }));
+    const pile = powerEl(null, {
+      label: t('powerPile', { n: view.powerDeckSize }),
+      onTap: star && view.powerDeckSize > 0 ? () => act({ type: 'takeStar', index: -1 }) : undefined,
+      highlight: star && view.powerDeckSize > 0
+    });
+    const mine = view.held[me];
+    const canPlay = myChoose(view) && !selection;
+    const held = mine.map((id, index) => powerEl(id, {
+      onTap: canPlay ? () => { power = power && power.index === index ? null : { index, id, stage: 'menu' }; message = null; render(); } : undefined,
+      selected: power && power.index === index,
+      highlight: canPlay && !power
+    }));
+    return h('section.powers',
+      // The power pile only matters after a star (a card can be taken from it)
+      h('div.power-line', { 'aria-label': t('powersRow') }, row, star && view.powerDeckSize > 0 ? pile : null),
+      mine.length ? h('div.power-line', h('span.power-label', t('yourPowers')), held) : null,
+      powerPanel(view));
+  }
+
+  /** Buttons of the selected power card. */
+  function powerPanel(view) {
+    if (!power || !myChoose(view)) return null;
+    const cancel = h('button', { type: 'button', on: { click: () => { power = null; render(); } } }, t('powerCancel'));
+    const drop = h('button', { type: 'button', on: { click: () => { const p = power; power = null; act({ type: 'dropPower', index: p.index }); } } }, t('powerDrop'));
+    const stage = (s) => () => { power = { ...power, stage: s }; render(); };
+    let buttons;
+    if (power.stage !== 'menu') buttons = [cancel];
+    else if (power.id === 'peek') buttons = [h('button', { type: 'button', on: { click: stage('peekRow') } }, t('peekRow')),
+      h('button', { type: 'button', on: { click: stage('peekCol') } }, t('peekCol')), drop, cancel];
+    else if (power.id === 'swap') buttons = [h('button', { type: 'button', on: { click: stage('swapMine') } }, t('powerPlay')), drop, cancel];
+    else buttons = [h('button', { type: 'button', on: { click: () => playPower({}) } }, t('powerPlay')), drop, cancel];
+    return h('div.power-panel', h('div.power-buttons', buttons),
+      power.stage === 'menu' ? h('p.held-line', t('heldNote', { n: view.rules.powers.heldPoints })) : null);
+  }
+
+  /** Power cards held by another player (they were taken face up), or null. */
+  function heldLine(view, p) {
+    if (!view.held || !view.held[p].length) return null;
+    return h('p.held-line', t('heldBy', { list: view.held[p].map(powerName).join(', ') }));
+  }
+
+  /** True while choosing the card to take with "swap" (the other boards are shown even when a TV watches). */
+  const choosingTarget = (view) => !!power && power.stage === 'swapTheirs' && myChoose(view);
+
+  /** Options making another player's board tappable while choosing the card to take with "swap". */
+  function swapTargetOpts(view, p) {
+    if (!choosingTarget(view)) return {};
+    return { onTap: (pos) => onTheirSlot(p, pos), isTappable: (pos) => !view.boards[p][pos].gone, highlightTappable: true };
   }
 
   function onDiscard() {
@@ -193,6 +301,7 @@ export function createGameView(root, cfg, controller, nav) {
     const s = view.boards[view.you][pos];
     if (s.gone || !controller.canAct()) return false;
     if (view.phase === 'setup') return !s.up;
+    if (power && view.step === 'choose') return ['peekRow', 'peekCol', 'swapMine', 'swapTheirs'].includes(power.stage);
     if (view.step === 'choose') return selection === 'discard';
     if (view.step === 'drawn') return selection === 'discardDrawn' ? !s.up : true;
     return false;
@@ -443,6 +552,11 @@ export function createGameView(root, cfg, controller, nav) {
     const notes = [];
     if (last.closer !== null) notes.push(h('p', t('closerNote' + sfx(last.closer), { name: seatName(view, last.closer) })));
     if (last.doubled !== null) notes.push(h('p.warn', t('doubledNote' + sfx(last.doubled), { name: seatName(view, last.doubled), ...penaltyWords(view.rules) })));
+    // Action mode: power cards kept until the end of the round (already counted in the cards' points)
+    if (last.heldPoints && last.heldPoints.some(x => x > 0)) {
+      const list = last.heldPoints.map((n, p) => (n > 0 ? t('heldScoreItem', { name: seatName(view, p), n }) : null)).filter(Boolean).join(', ');
+      notes.push(h('p', t('heldScore', { list })));
+    }
     const over = view.phase === 'gameOver';
     let title = t('roundOver', { n: last.round });
     let verdict = null;
@@ -513,6 +627,7 @@ export function createGameView(root, cfg, controller, nav) {
     const me = view.you, opp = 1 - me;
     const multi = isMulti(view);
     if (view.phase !== 'turn') selection = null;
+    if (!myChoose(view)) power = null;
     let lastTurn = null;
     if (view.phase === 'turn' && view.closer !== null) {
       if (!multi) lastTurn = view.closer === me ? t('lastTurnOpp') : t('lastTurnYou');
@@ -533,8 +648,10 @@ export function createGameView(root, cfg, controller, nav) {
       online && controller.connected() && !controller.opponentConnected() && !controller.opponentLeft() ? offlineBanner(view) : null,
       // Each board shows its owner's avatar, colour and card back
       multi ? othersGrid(view, boardOpts)
-        : applyBack(h('section.player.opp', h('h3.name-tag', nameTag(cfg, controller.names[1], prof[1])), boardEl(cfg, view.boards[opp], boardOpts(opp))), cfg, prof[1]),
+        : applyBack(h('section.player.opp' + (choosingTarget(view) ? '.swap-target' : ''), h('h3.name-tag', nameTag(cfg, controller.names[1], prof[1])), heldLine(view, opp),
+          boardEl(cfg, view.boards[opp], { ...boardOpts(opp), ...swapTargetOpts(view, opp) })), cfg, prof[1]),
       piles(view),
+      powersSection(view),
       ended && peek
         ? h('button.primary.peek', { type: 'button', on: { click: () => { peek = false; render(); } } }, t('seeScores'))
         : h('p.status', instruction(view)),
@@ -544,7 +661,8 @@ export function createGameView(root, cfg, controller, nav) {
         mine: true,
         onTap: ended ? undefined : onMySlot,
         isTappable: (pos) => myTappable(view, pos),
-        markPos: advisedPos(),
+        // Action mode: the card of mine chosen for a swap, else the advised slot (solo)
+        markPos: power && power.stage === 'swapTheirs' ? power.pos : advisedPos(),
         highlightTappable: true,
         ...boardOpts(me)
       }), h('div.me-name', h('h3.name-tag', nameTag(cfg, controller.names[0], prof[0])), reactButton('.react-inline'))), cfg, prof[0]),
@@ -577,18 +695,21 @@ export function createGameView(root, cfg, controller, nav) {
     const seats = otherSeats(view);
     // Up to 3 boards side by side, otherwise two rows
     const perRow = seats.length <= 3 ? seats.length : Math.ceil(seats.length / 2);
-    const grid = h('section.opps');
+    const grid = h('section.opps' + (choosingTarget(view) ? '.swap-target' : ''));
     grid.style.setProperty('--per-row', perRow);
     grid.style.setProperty('--cols', cfg.rules.columns);
     for (const p of seats) {
       const prof = seatProfile(view, p);
       const away = controller.mode === 'online' && (controller.seatLeft(p) || !controller.seatConnected(p));
+      // While choosing the card to take with "swap", a tap picks a card instead of enlarging the board
+      const target = swapTargetOpts(view, p);
       const box = h('div.opp-box' + (mustAct(view, p) ? '.active' : '') + (away ? '.away' : ''), {
         'data-seat': p, role: 'button', tabindex: '0', 'aria-label': t('zoomBoard', { name: seatName(view, p) }),
-        on: { click: () => { zoomSeat = p; render(); } }
+        on: { click: () => { if (target.onTap) return; zoomSeat = p; render(); } }
       },
       h('div.opp-head', h('span.name-tag', nameTag(cfg, seatName(view, p), prof)), h('b.opp-total', String(view.totals[p]))),
-      boardEl(cfg, view.boards[p], boardOpts(p)));
+      heldLine(view, p),
+      boardEl(cfg, view.boards[p], { ...boardOpts(p), ...target }));
       grid.append(applyBack(box, cfg, prof));
     }
     return grid;

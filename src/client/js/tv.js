@@ -12,7 +12,7 @@
  */
 import { h, mount } from './dom.js';
 import { fetchConfig } from './api.js';
-import { cardEl, boardEl, penaltyWords, cardText } from './render.js';
+import { cardEl, boardEl, penaltyWords, cardText, powerEl, powerName, lineText } from './render.js';
 import { createAnimator, slotKey } from './animations.js';
 import { nameTag, colorOf, applyBack, avatarEl } from './profile.js';
 import { initSounds, playSound, soundOn, setSoundOn, soundAvailable } from './sounds.js';
@@ -275,6 +275,13 @@ function describeAction(a, view) {
       ? tt('actDiscardOnly', { name, card: cv(a.card) })
       : tt('actDiscardDrawn', { name, card: cv(a.card), v: cv(board[a.pos].v) });
     case 'stalled': return tt('actStalled');
+    case 'takePower': return tt('actTakePower', { name, power: powerName(a.power) });
+    case 'takeStar': return tt('actTakeStar', { name, power: powerName(a.power) });
+    case 'dropPower': return tt('actDropPower', { name, power: powerName(a.power) });
+    case 'playPower':
+      if (a.power === 'peek') return tt('actPeek', { name, line: lineText(a) });
+      if (a.power === 'swap') return tt('actSwap', { name, target: nameOf(a.target.player) });
+      return tt('actDouble', { name });
     default: return '';
   }
 }
@@ -283,6 +290,8 @@ function statusText(view) {
   if (view.phase === 'setup') return tt('setup', { n: view.rules.initialReveals });
   if (view.phase !== 'turn') return '';
   const name = nameOf(view.current);
+  if (view.step === 'star') return tt('starTurn', { name });
+  if (view.bonusTurns > 0 && view.step === 'choose') return tt('bonusLeft', { name, n: view.bonusTurns });
   return view.step === 'drawn' ? tt('turnDrawn', { name, v: cv(view.drawn) }) : tt('turnChoose', { name });
 }
 
@@ -297,7 +306,10 @@ function piles(view) {
   return applyBack(h('section.tv-piles',
     h('div.pile', deck, h('small', tt('cardsLeft', { n: view.deckSize }))),
     h('div.pile', cardEl(cfg, top, { label: tt('discard'), animKey: 'discard' }), h('small', tt('discard'))),
-    h('div.pile', drawn, h('small' + (view.drawn !== null ? '' : '.anim-hidden'), tt('drawnBy', { name: nameOf(view.current) })))),
+    h('div.pile', drawn, h('small' + (view.drawn !== null ? '' : '.anim-hidden'), tt('drawnBy', { name: nameOf(view.current) }))),
+    // Action mode: the visible power cards and the power pile
+    view.powerRow ? h('div.tv-powers', h('small', tt('powersRow')), h('div.tv-power-row', view.powerRow.map((id) => powerEl(id))),
+      h('small', tt('powerPile', { n: view.powerDeckSize }))) : null),
   cfg, profileOf(view.phase === 'turn' ? view.current : 0));
 }
 
@@ -315,6 +327,7 @@ function playerPanel(view, i) {
       h('span.name-tag', nameTag(cfg, nameOf(i), profileOf(i))),
       h('span.tv-total', tt('points', { n: view.totals[i] })),
       badges),
+    view.held && view.held[i].length ? h('p.held-line', tt('heldBy', { list: view.held[i].map(powerName).join(', ') })) : null,
     boardEl({ ...cfg, rules: view.rules }, view.boards[i], { animKey: (pos) => slotKey(i, pos), isHidden: (pos) => animator.hidden(slotKey(i, pos)) }));
   const p = profileOf(i);
   if (p) panel.style.setProperty('--player-color', colorOf(cfg, p));

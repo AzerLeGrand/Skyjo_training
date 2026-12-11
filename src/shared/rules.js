@@ -36,10 +36,26 @@
  *   rules.goal "highest"  the highest total wins, the closer is penalized unless strictly highest
  *   rules.jokers          joker cards (board.js JOKER): they match any value in a line
  *   rules.rowClear        a complete row is removed too
+ *   rules.powers          power cards (Action mode), see "powers" below
+ *
+ * Power cards (rules.powers.enabled). The effects are this app's own (the official Skyjo Action
+ * list is not reproduced). A row of rules.powers.visible power cards lies face up; at the
+ * "choose" step a player may, instead of drawing or taking the discard, spend the whole turn on:
+ *   { type: 'takePower', index }    take the visible power card at index (the row is refilled)
+ *   { type: 'playPower', index, ...} play a held power card (index in game.held[p]):
+ *       peek:   { line: 'row' | 'col', n }  look secretly at the hidden cards of that line of
+ *               one's own grid (shown to that player only, until they move)
+ *       swap:   { pos, target: { player, pos } }  exchange one of one's cards with a card of
+ *               another player; each card keeps its side (face up or down)
+ *       double: {}  the player plays two normal turns right after this one
+ *   { type: 'dropPower', index }    discard a held power card without its effect
+ * Revealing a joker during a turn (rules.powers.jokerGrants) gives a power card: the turn waits at
+ * the step "star" for { type: 'takeStar', index } (index in the row, or -1 for the power pile).
+ * A power card still held at the end of a round counts rules.powers.heldPoints.
  */
 import { shuffle } from './rng.js';
 import { buildDeck, jokerCount } from './deck.js';
-import { clearLines, hiddenCount, hiddenSlots, visibleSum, points } from './board.js';
+import { clearLines, hiddenCount, hiddenSlots, visibleSum, points, isJoker, colSlots, rowSlots } from './board.js';
 
 /** Default number of players (solo game, legacy comparison). */
 export const PLAYERS = 2;
@@ -141,8 +157,99 @@ function dealRound(game) {
     game.boards[p] = board;
   }
   game.discard.push(game.deck.pop());
+  if (rules.powers && rules.powers.enabled) dealPowers(game);
   game.phase = 'setup';
   if (rules.initialReveals === 0) beginTurns(game);
+}
+
+// ------------------------------------------------------------------ power cards
+
+/** New power pile and visible row for a round; nobody holds a power card. */
+function dealPowers(game) {
+  const pw = game.rules.powers;
+  const pile = [];
+  for (const [id, n] of Object.entries(pw.cards)) for (let i = 0; i < n; i++) pile.push(id);
+  game.powerDeck = shuffle(pile, game.rng);
+  game.powerDiscard = [];
+  game.powerRow = [];
+  game.held = game.boards.map(() => []);
+  game.peeked = game.boards.map(() => []); // per player: own hidden slots seen with "peek"
+  game.bonusTurns = 0;
+  refillPowerRow(game);
+}
+
+/** Next card of the power pile (the played cards are reshuffled when it is empty), or null. */
+function drawPower(game) {
+  if (game.powerDeck.length === 0) {
+    if (game.powerDiscard.length === 0) return null;
+    game.powerDeck = shuffle(game.powerDiscard, game.rng);
+    game.powerDiscard = [];
+  }
+  return game.powerDeck.pop();
+}
+
+function refillPowerRow(game) {
+  while (game.powerRow.length < game.rules.powers.visible) {
+    const c = drawPower(game);
+    if (c === null) break;
+    game.powerRow.push(c);
+  }
+}
+
+const powersOn = (game) => !!(game.rules.powers && game.rules.powers.enabled);
+
+/** Forget a peeked slot (the card there changed or is now face up). */
+function forget(game, p, pos) {
+  if (!game.peeked) return;
+  const i = game.peeked[p].indexOf(pos);
+  if (i >= 0) game.peeked[p].splice(i, 1);
+}
+
+/** Whether a power card can be given (row or pile not empty). */
+const powerAvailable = (game) => game.powerRow.length > 0 || game.powerDeck.length > 0 || game.powerDiscard.length > 0;
+
+function checkHeld(game, p, index) {
+  if (!powersOn(game)) throw new RuleError('noPowers', 'No power cards in this game');
+  if (!Number.isInteger(index) || index < 0 || index >= game.held[p].length) throw new RuleError('badPower', 'Unknown power card');
+}
+
+/** Play a held power card (validation first: the game is unchanged if it throws). */
+function playPower(game, p, action) {
+  checkHeld(game, p, action.index);
+  const id = game.held[p][action.index];
+  const rules = game.rules;
+  const effect = { player: p, type: 'playPower', power: id };
+  if (id === 'peek') {
+    const { line, n } = action;
+    const max = line === 'row' ? rules.rows : line === 'col' ? rules.columns : 0;
+    if (!Number.isInteger(n) || n < 0 || n >= max) throw new RuleError('badLine', 'Invalid row or column');
+    const slots = line === 'row' ? rowSlots(rules, n) : colSlots(rules, n);
+    for (const pos of slots) {
+      const s = game.boards[p][pos];
+      if (!s.gone && !s.up && !game.peeked[p].includes(pos)) game.peeked[p].push(pos);
+    }
+    Object.assign(effect, { line, n });
+  } else if (id === 'swap') {
+    const t = action.target;
+    checkPos(game, p, action.pos);
+    if (!t || typeof t !== 'object' || t.player === p) throw new RuleError('badTarget', 'Choose a card of another player');
+    checkPlayer(game, t.player);
+    checkPos(game, t.player, t.pos);
+    const mine = game.boards[p][action.pos];
+    game.boards[p][action.pos] = game.boards[t.player][t.pos];
+    game.boards[t.player][t.pos] = mine;
+    forget(game, p, action.pos);
+    forget(game, t.player, t.pos);
+    clearBoard(game, p);
+    clearBoard(game, t.player);
+    Object.assign(effect, { pos: action.pos, target: { player: t.player, pos: t.pos } });
+  } else if (id === 'double') {
+    game.bonusTurns = 2;
+  }
+  game.held[p].splice(action.index, 1);
+  game.powerDiscard.push(id);
+  game.lastAction = effect;
+  return endTurn(game, p);
 }
 
 /** Start the next round. Allowed only in phase "roundOver". */
@@ -229,6 +336,7 @@ function clearBoard(game, p) {
 
 function swapCard(game, p, card, pos) {
   const board = game.boards[p];
+  forget(game, p, pos);
   game.discard.push(board[pos].v); // replaced card goes face up on the discard pile first
   board[pos] = { v: card, up: true, gone: false };
   clearBoard(game, p);
@@ -236,6 +344,7 @@ function swapCard(game, p, card, pos) {
 
 function revealCard(game, p, pos) {
   game.boards[p][pos].up = true;
+  forget(game, p, pos);
   clearBoard(game, p);
 }
 
@@ -313,8 +422,57 @@ export function applyAction(game, p, action) {
       if (game.boards[p][action.pos].up) throw new RuleError('alreadyUp', 'Card already face up');
       game.drawn = null;
       game.discard.push(card);
+      const star = isJoker(game.boards[p][action.pos].v);
       revealCard(game, p, action.pos);
       game.lastAction = { player: p, type: 'discardDrawn', pos: action.pos, card };
+      // Action mode: a revealed joker (star) gives a power card before the turn ends
+      if (star && powersOn(game) && game.rules.powers.jokerGrants && powerAvailable(game)) {
+        game.step = 'star';
+        return status(game);
+      }
+      return endTurn(game, p);
+    }
+
+    case 'takePower': {
+      checkTurn(game, p, 'choose');
+      if (!powersOn(game)) throw new RuleError('noPowers', 'No power cards in this game');
+      const i = action.index;
+      if (!Number.isInteger(i) || i < 0 || i >= game.powerRow.length) throw new RuleError('badPower', 'Unknown power card');
+      const [id] = game.powerRow.splice(i, 1);
+      game.held[p].push(id);
+      refillPowerRow(game);
+      game.lastAction = { player: p, type: 'takePower', power: id };
+      return endTurn(game, p);
+    }
+
+    case 'takeStar': {
+      checkTurn(game, p, 'star');
+      const i = action.index;
+      let id;
+      if (i === -1) {
+        id = drawPower(game);
+        if (id === null) throw new RuleError('badPower', 'The power pile is empty');
+      } else {
+        if (!Number.isInteger(i) || i < 0 || i >= game.powerRow.length) throw new RuleError('badPower', 'Unknown power card');
+        [id] = game.powerRow.splice(i, 1);
+        refillPowerRow(game);
+      }
+      game.held[p].push(id);
+      game.lastAction = { player: p, type: 'takeStar', power: id, fromPile: i === -1 };
+      return endTurn(game, p);
+    }
+
+    case 'playPower': {
+      checkTurn(game, p, 'choose');
+      return playPower(game, p, action);
+    }
+
+    case 'dropPower': {
+      checkTurn(game, p, 'choose');
+      checkHeld(game, p, action.index);
+      const [id] = game.held[p].splice(action.index, 1);
+      game.powerDiscard.push(id);
+      game.lastAction = { player: p, type: 'dropPower', power: id };
       return endTurn(game, p);
     }
 
@@ -330,6 +488,21 @@ function status(game) {
 /** End of a complete turn: closing detection, final turn, guard, next player. */
 function endTurn(game, p) {
   game.turnsPlayed++;
+  // Power "double": the same player plays again, unless this turn closed the round. These turns
+  // do not use up the final turns that follow a closing.
+  if (game.bonusTurns > 0) {
+    if (game.closer !== null || hiddenCount(game.boards[p]) > 0) {
+      game.bonusTurns--;
+      if (game.turnsPlayed >= game.rules.guards.maxTurnsPerRound) {
+        game.guardHit = true;
+        endRound(game);
+        return status(game);
+      }
+      game.step = 'choose';
+      return status(game);
+    }
+    game.bonusTurns = 0;
+  }
   if (game.finalTurnsLeft > 0) {
     game.finalTurnsLeft--;
     if (game.finalTurnsLeft === 0) { endRound(game); return status(game); }
@@ -359,6 +532,10 @@ function finalBoardScore(game, board) {
 function endRound(game) {
   const rules = game.rules;
   const raw = game.boards.map(b => finalBoardScore(game, b));
+  // Action mode: each power card still held counts heldPoints
+  const heldPoints = game.held ? game.held.map(h => h.length * rules.powers.heldPoints) : null;
+  if (heldPoints) heldPoints.forEach((x, p) => { raw[p] += x; });
+  if (game.bonusTurns) game.bonusTurns = 0;
   const scores = raw.slice();
   let doubled = null;
   const cp = rules.closerPenalty;
@@ -385,6 +562,7 @@ function endRound(game) {
     starter: game.starter,
     columns: game.roundColumns.slice(),
     rows: game.roundRows ? game.roundRows.slice() : zeros(playerCount(game)),
+    heldPoints,                 // Action mode: points of the power cards held (included in raw), else null
     reshuffles: game.reshuffles,
     turns: game.turnsPlayed,
     stalled: game.stalled,
@@ -408,8 +586,15 @@ function endRound(game) {
 
 // ------------------------------------------------------------------ views
 
-function boardView(board) {
-  return board.map(s => ({ v: s.up || s.gone ? s.v : null, up: s.up, gone: s.gone }));
+/**
+ * A board as a player sees it. peeked: slots of this board its owner looked at with the "peek"
+ * power (only for the owner's own board): the value is shown, with peek: true, the card stays down.
+ */
+function boardView(board, peeked) {
+  return board.map((s, i) => {
+    if (!s.up && !s.gone && peeked && peeked.includes(i)) return { v: s.v, up: false, gone: false, peek: true };
+    return { v: s.up || s.gone ? s.v : null, up: s.up, gone: s.gone };
+  });
 }
 
 /**
@@ -425,7 +610,7 @@ export function getView(game, p) {
     round: game.round,
     totals: game.totals.slice(),
     history: game.history.map(h => ({ ...h })),
-    boards: game.boards.map(boardView),
+    boards: game.boards.map((b, q) => boardView(b, q === p && game.peeked ? game.peeked[p] : null)),
     discard: game.discard.slice(),
     deckSize: game.deck.length,
     current: game.current,
@@ -436,7 +621,15 @@ export function getView(game, p) {
     revealsDone: game.revealsDone.slice(),
     lastAction: game.lastAction ? { ...game.lastAction } : null,
     winner: game.winner,
-    winners: game.winners ? game.winners.slice() : null
+    winners: game.winners ? game.winners.slice() : null,
+    // Action mode only: visible power cards, size of the power pile, power cards held by each
+    // player (public: they were taken face up), turns left of a "double" power
+    ...(powersOn(game) ? {
+      powerRow: game.powerRow.slice(),
+      powerDeckSize: game.powerDeck.length + game.powerDiscard.length,
+      held: game.held.map(h => h.slice()),
+      bonusTurns: game.bonusTurns
+    } : {})
   };
 }
 
@@ -457,6 +650,28 @@ export function legalActions(game, p) {
       for (let pos = 0; pos < board.length; pos++) if (!board[pos].gone) out.push({ type: 'takeDiscard', pos });
     }
     out.push({ type: 'draw' });
+    if (powersOn(game)) {
+      game.powerRow.forEach((_, index) => out.push({ type: 'takePower', index }));
+      game.held[p].forEach((id, index) => {
+        out.push({ type: 'dropPower', index });
+        if (id === 'double') out.push({ type: 'playPower', index });
+        else if (id === 'peek') {
+          for (let n = 0; n < game.rules.rows; n++) out.push({ type: 'playPower', index, line: 'row', n });
+          for (let n = 0; n < game.rules.columns; n++) out.push({ type: 'playPower', index, line: 'col', n });
+        } else if (id === 'swap') {
+          for (let pos = 0; pos < board.length; pos++) {
+            if (board[pos].gone) continue;
+            game.boards.forEach((b, q) => {
+              if (q === p) return;
+              b.forEach((s, tp) => { if (!s.gone) out.push({ type: 'playPower', index, pos, target: { player: q, pos: tp } }); });
+            });
+          }
+        }
+      });
+    }
+  } else if (game.step === 'star') {
+    game.powerRow.forEach((_, index) => out.push({ type: 'takeStar', index }));
+    if (game.powerDeck.length + game.powerDiscard.length > 0) out.push({ type: 'takeStar', index: -1 });
   } else if (game.step === 'drawn') {
     for (let pos = 0; pos < board.length; pos++) if (!board[pos].gone) out.push({ type: 'swapDrawn', pos });
     const hidden = hiddenSlots(board);
