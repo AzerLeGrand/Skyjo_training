@@ -16,6 +16,7 @@ import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
 import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateProfile, validateUpdate, validateTv } from './serverConfig.js';
 import { validateAchievements } from './achievements.js';
+import { validateModes } from './modes.js';
 import { mergeConfig, diffEntries, unknownPaths, formatPath } from './configMerge.js';
 
 export { ConfigError };
@@ -83,6 +84,7 @@ export function validateConfig(data) {
   const online = validateOnline(data.online, 'online', deckMaxPlayers(rules));
   return Object.freeze({
     rules,
+    modes: validateModes(data.modes, data.rules, ai.levels),
     strategies,
     ai,
     server: validateServer(data.server),
@@ -114,6 +116,7 @@ export function loadConfig(file = configPath()) {
 export function publicConfig(cfg) {
   return {
     rules: cfg.rules,
+    modes: cfg.modes,
     strategies: cfg.strategies,
     ai: {
       maxThinkMs: cfg.ai.maxThinkMs,

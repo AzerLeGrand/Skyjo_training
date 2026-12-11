@@ -1,11 +1,11 @@
 /**
  * WebSocket side of online play.
- * Client -> server: { type: 'create', pseudo, players } | { type: 'join', code, pseudo }
+ * Client -> server: { type: 'create', pseudo, players, gameMode } | { type: 'join', code, pseudo }
  *                   | { type: 'resume', code, token } | { type: 'action', action }
  *                   | { type: 'ready' } | { type: 'leave' }
  *                   | { type: 'push', subscription } (null to stop) | { type: 'visibility', visible }
  *                   | { type: 'react', text }
- *   Big screen (TV mode): { type: 'tvCreate', players } | { type: 'watch', code } | { type: 'leave' }
+ *   Big screen (TV mode): { type: 'tvCreate', players, gameMode } | { type: 'watch', code } | { type: 'leave' }
  * Server -> client: { type: 'joined', code, seat, token } | { type: 'state', ... }
  *                   | { type: 'reaction', text, from } (from: seat of the sender) | { type: 'error', code }
  *   Big screen: { type: 'watching', code } | { type: 'state', seat: null, ... } | { type: 'reaction', ... }
@@ -99,7 +99,8 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
           case 'create':
             if (ws.room) throw new RoomError('alreadyInRoom');
             if (typeof msg.pseudo !== 'string' || !pseudoValid(msg.pseudo)) throw new RoomError('badPseudo');
-            return attach(ws, rooms.create(msg.pseudo.trim(), ws, msg.players === undefined ? 2 : msg.players));
+            if (msg.gameMode !== undefined && typeof msg.gameMode !== 'string') throw new RoomError('badMode');
+            return attach(ws, rooms.create(msg.pseudo.trim(), ws, msg.players === undefined ? 2 : msg.players, msg.gameMode));
           case 'join':
             if (ws.room) throw new RoomError('alreadyInRoom');
             if (typeof msg.pseudo !== 'string' || !pseudoValid(msg.pseudo)) throw new RoomError('badPseudo');
@@ -111,7 +112,8 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
           case 'tvCreate':
             if (!cfg.tv.enabled) throw new RoomError('tvOff');
             if (ws.room) throw new RoomError('alreadyInRoom');
-            return attachScreen(ws, rooms.createForTv(ws, msg.players));
+            if (msg.gameMode !== undefined && typeof msg.gameMode !== 'string') throw new RoomError('badMode');
+            return attachScreen(ws, rooms.createForTv(ws, msg.players, msg.gameMode));
           case 'watch':
             if (!cfg.tv.enabled) throw new RoomError('tvOff');
             if (ws.room) throw new RoomError('alreadyInRoom');

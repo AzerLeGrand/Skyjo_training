@@ -12,7 +12,7 @@
  */
 import { h, mount } from './dom.js';
 import { fetchConfig } from './api.js';
-import { cardEl, boardEl } from './render.js';
+import { cardEl, boardEl, penaltyWords, cardText } from './render.js';
 import { createAnimator, slotKey } from './animations.js';
 import { nameTag, colorOf, applyBack, avatarEl } from './profile.js';
 import { initSounds, playSound, soundOn, setSoundOn, soundAvailable } from './sounds.js';
@@ -30,6 +30,7 @@ let want = null;        // what to ask once connected: { watch: code } | { creat
 let state = null;       // last 'state' message
 let lobbyMsg = '';      // message shown in the lobby (error, room closed)
 let players = 2;        // number of players chosen in the lobby
+let gameMode = null;    // id of the game mode chosen in the lobby (null = modes.default)
 let animator = null;
 let wakeLock = null;
 
@@ -83,7 +84,7 @@ function connect() {
 function sendWant() {
   if (!want) return;
   if (want.watch) send({ type: 'watch', code: want.watch });
-  else if (want.create) send({ type: 'tvCreate', players: want.create });
+  else if (want.create) send({ type: 'tvCreate', players: want.create, gameMode: gameMode || undefined });
 }
 
 /** Stop watching: back to the lobby (the room itself stays for the phones). */
@@ -195,8 +196,8 @@ function coloredName(i) {
  * Card size of the big screen, from the number of boards: as large as possible while
  * every board, the piles and the toolbar fit in the window (16:9 or not).
  */
-function setCardSize(n) {
-  const { rows, columns } = cfg.rules;
+function setCardSize(n, rules) {
+  const { rows, columns } = rules;
   const perRow = Math.min(n, cfg.tv.boardsPerRow);
   const boardRows = Math.ceil(n / perRow);
   // Width of a board in card widths: cards + gaps + panel padding
@@ -210,7 +211,16 @@ function setCardSize(n) {
 // ------------------------------------------------------------------ screens
 
 function lobby() {
-  const max = cfg.online.maxPlayers;
+  // Game mode: one button per mode (hidden when there is only one), its description below
+  const mode = cfg.modes.list.find((m) => m.id === gameMode) || cfg.modes.list.find((m) => m.id === cfg.modes.default);
+  const modes = cfg.modes.list.length > 1 ? [
+    h('h2', tt('whichMode')),
+    h('div.tv-players.tv-modes', cfg.modes.list.map((m) =>
+      h('button', { type: 'button', 'aria-pressed': String(m.id === mode.id), on: { click: () => { gameMode = m.id; render(); } } }, m.label))),
+    h('p.muted', mode.description)
+  ] : null;
+  const max = Math.min(cfg.online.maxPlayers, mode.maxPlayers);
+  if (players > max) players = max;
   const choice = h('div.tv-players', Array.from({ length: max - 1 }, (_, i) => i + 2).map((n) =>
     h('button', { type: 'button', 'aria-pressed': String(n === players), on: { click: () => { players = n; render(); } } }, String(n))));
   const code = h('input.tv-code-input', { type: 'text', maxlength: cfg.online.codeLength, placeholder: tt('codePlaceholder'), autocomplete: 'off' });
@@ -227,6 +237,7 @@ function lobby() {
   return h('section.tv-lobby',
     h('h1', tt('title')),
     h('p.muted', tt('intro')),
+    modes,
     h('h2', tt('howMany')),
     choice,
     h('button.primary.tv-big', { type: 'button', on: { click: () => { want = { create: players }; lobbyMsg = ''; connect(); render(); } } }, tt('create')),
@@ -248,28 +259,31 @@ function waitingRoom() {
     h('div.tv-tools', fullscreenButton(), soundButton(), quitButton()));
 }
 
+/** Text of a card value (a joker is shown as ui.joker.text). */
+const cv = (v) => cardText(cfg, v);
+
 function describeAction(a, view) {
   if (!a) return '';
   const name = nameOf(a.player);
   const board = view.boards[a.player];
   switch (a.type) {
-    case 'reveal': return tt('actReveal', { name, v: board[a.pos].v });
-    case 'takeDiscard': return tt('actTakeDiscard', { name, card: a.card, replaced: a.replaced });
-    case 'draw': return tt('actDraw', { name, card: a.card });
-    case 'swapDrawn': return tt('actSwapDrawn', { name, card: a.card, replaced: a.replaced });
+    case 'reveal': return tt('actReveal', { name, v: cv(board[a.pos].v) });
+    case 'takeDiscard': return tt('actTakeDiscard', { name, card: cv(a.card), replaced: cv(a.replaced) });
+    case 'draw': return tt('actDraw', { name, card: cv(a.card) });
+    case 'swapDrawn': return tt('actSwapDrawn', { name, card: cv(a.card), replaced: cv(a.replaced) });
     case 'discardDrawn': return a.pos === null
-      ? tt('actDiscardOnly', { name, card: a.card })
-      : tt('actDiscardDrawn', { name, card: a.card, v: board[a.pos].v });
+      ? tt('actDiscardOnly', { name, card: cv(a.card) })
+      : tt('actDiscardDrawn', { name, card: cv(a.card), v: cv(board[a.pos].v) });
     case 'stalled': return tt('actStalled');
     default: return '';
   }
 }
 
 function statusText(view) {
-  if (view.phase === 'setup') return tt('setup', { n: cfg.rules.initialReveals });
+  if (view.phase === 'setup') return tt('setup', { n: view.rules.initialReveals });
   if (view.phase !== 'turn') return '';
   const name = nameOf(view.current);
-  return view.step === 'drawn' ? tt('turnDrawn', { name, v: view.drawn }) : tt('turnChoose', { name });
+  return view.step === 'drawn' ? tt('turnDrawn', { name, v: cv(view.drawn) }) : tt('turnChoose', { name });
 }
 
 function piles(view) {
@@ -301,7 +315,7 @@ function playerPanel(view, i) {
       h('span.name-tag', nameTag(cfg, nameOf(i), profileOf(i))),
       h('span.tv-total', tt('points', { n: view.totals[i] })),
       badges),
-    boardEl(cfg, view.boards[i], { animKey: (pos) => slotKey(i, pos), isHidden: (pos) => animator.hidden(slotKey(i, pos)) }));
+    boardEl({ ...cfg, rules: view.rules }, view.boards[i], { animKey: (pos) => slotKey(i, pos), isHidden: (pos) => animator.hidden(slotKey(i, pos)) }));
   const p = profileOf(i);
   if (p) panel.style.setProperty('--player-color', colorOf(cfg, p));
   return applyBack(panel, cfg, p);
@@ -321,7 +335,7 @@ function scoresOverlay(view) {
     row(tt('total'), last.totals));
   const notes = [];
   if (last.closer !== null) notes.push(h('p', tt('closerNote', { name: nameOf(last.closer) })));
-  if (last.doubled !== null && last.doubled !== undefined) notes.push(h('p.warn', tt('doubledNote', { name: nameOf(last.doubled) })));
+  if (last.doubled !== null && last.doubled !== undefined) notes.push(h('p.warn', tt('doubledNote', { name: nameOf(last.doubled), ...penaltyWords(view.rules) })));
   const over = view.phase === 'gameOver';
   let verdict = null;
   let series = null;
@@ -356,7 +370,7 @@ function gameScreen() {
   // The animations order the boards from view.you: the screen has no seat, seat 0 comes first
   animator.update({ ...view, you: 0 });
   const n = view.boards.length;
-  setCardSize(n);
+  setCardSize(n, view.rules);
   const ended = view.phase === 'roundOver' || view.phase === 'gameOver';
   const showOverlay = ended && !animator.holding(); // after the last cards are turned over
   const lastTurn = view.phase === 'turn' && view.closer !== null ? tt('lastTurn', { name: nameOf(view.closer) }) : null;

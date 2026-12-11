@@ -13,6 +13,7 @@ import { makePseudoValidator } from './serverConfig.js';
 import { createStatsStore, validateRecord, onlineRecord, StatsError } from './stats.js';
 import { createProfileStore, validateProfile, ProfileError } from './profiles.js';
 import { log } from './logger.js';
+import { findMode } from './modes.js';
 
 async function main() {
   let cfg;
@@ -38,6 +39,8 @@ async function main() {
     onChange: () => roomStore.save(rooms.snapshot()),
     profileOf: cfg.profile.enabled ? (pseudo) => profiles.get(pseudo) : undefined,
     onGameOver(room) {
+      // Only the modes counted in the statistics (modes.list[].stats)
+      if (!findMode(cfg.modes, room.mode)?.stats) return;
       const pseudos = room.seats.map(s => s.pseudo);
       room.seats.forEach((s, p) => stats.add(s.pseudo, onlineRecord(room.game, pseudos, p)));
     }
@@ -50,6 +53,10 @@ async function main() {
       // Solo games are sent by the browser at the end of the game
       router.post('/api/stats', (req, res) => {
         if (!pseudoValid(req.body && req.body.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        // A game of a game mode not counted in the statistics is accepted and ignored
+        // (gameMode absent: a classic game sent by a page older than the modes)
+        const mode = findMode(cfg.modes, req.body.gameMode);
+        if (!mode || !mode.stats) return res.json({ ok: true, ignored: true });
         let record;
         try { record = validateRecord(req.body, cfg); } catch (err) {
           if (err instanceof StatsError) return res.status(400).json({ error: 'badStats', field: err.message });

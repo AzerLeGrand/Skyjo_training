@@ -1,7 +1,7 @@
 /**
  * localStorage helpers. Storage can be unavailable (private mode): every call is guarded.
  */
-const KEYS = { pseudo: 'skyjo.pseudo', solo: 'skyjo.soloGame', online: 'skyjo.onlineSeat', profiles: 'skyjo.profiles', sound: 'skyjo.sound' };
+const KEYS = { pseudo: 'skyjo.pseudo', solo: 'skyjo.soloGame', online: 'skyjo.onlineSeat', profiles: 'skyjo.profiles', sound: 'skyjo.sound', gameMode: 'skyjo.gameMode' };
 
 // Pseudos are case-insensitive, as on the server
 const pkey = (pseudo) => String(pseudo || '').trim().toLocaleLowerCase('fr');
@@ -27,5 +27,7 @@ export const store = {
   getProfile: (pseudo) => (read(KEYS.profiles) || {})[pkey(pseudo)] || null,
   setProfile: (pseudo, profile) => write(KEYS.profiles, { ...(read(KEYS.profiles) || {}), [pkey(pseudo)]: profile }),
   getSound: () => read(KEYS.sound),         // null = never chosen on this phone
-  setSound: (on) => write(KEYS.sound, on)
+  setSound: (on) => write(KEYS.sound, on),
+  getGameMode: () => read(KEYS.gameMode),   // id of the last game mode chosen on this phone
+  setGameMode: (id) => write(KEYS.gameMode, id)
 };

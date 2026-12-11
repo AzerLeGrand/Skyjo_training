@@ -6,6 +6,8 @@
 
 export const FIRST_PLAYER_MODES = ['highestSum', 'previousCloser', 'alternate'];
 export const EMPTY_DRAW_PILE_MODES = ['reshuffleKeepTop', 'endRound'];
+export const GOALS = ['lowest', 'highest'];
+export const ROUNDINGS = ['down', 'up'];
 
 /** Error raised when a configuration value is missing or invalid. */
 export class ConfigError extends Error {
@@ -45,10 +47,15 @@ export function validateRules(r, path = 'rules') {
   const slots = r.columns * r.rows;
   req(isInt(r.initialReveals, 0) && r.initialReveals <= slots, `${path}.initialReveals`,
     `an integer between 0 and ${slots}`);
+  const j = r.jokers;
+  req(j && isInt(j.count, 0) && Number.isInteger(j.points), `${path}.jokers`,
+    '{ count: integer >= 0, points: integer }');
   // Two boards plus the first discard card, plus at least one card to draw.
-  req(total >= 2 * slots + 2, `${path}.distribution`, `at least ${2 * slots + 2} cards in total`);
+  req(total + j.count >= 2 * slots + 2, `${path}.distribution`,
+    `at least ${2 * slots + 2} cards in total (jokers included)`);
 
   req(isInt(r.endScore, 1), `${path}.endScore`, 'an integer >= 1');
+  req(GOALS.includes(r.goal), `${path}.goal`, `one of ${GOALS.join(', ')}`);
   req(FIRST_PLAYER_MODES.includes(r.firstPlayer), `${path}.firstPlayer`, `one of ${FIRST_PLAYER_MODES.join(', ')}`);
   req(EMPTY_DRAW_PILE_MODES.includes(r.emptyDrawPile), `${path}.emptyDrawPile`,
     `one of ${EMPTY_DRAW_PILE_MODES.join(', ')}`);
@@ -57,9 +64,13 @@ export function validateRules(r, path = 'rules') {
   req(cc && isBool(cc.enabled) && isBool(cc.atFinalCount), `${path}.columnClear`,
     '{ enabled: boolean, atFinalCount: boolean }');
 
+  const rc = r.rowClear;
+  req(rc && isBool(rc.enabled), `${path}.rowClear`, '{ enabled: boolean }');
+
   const cp = r.closerPenalty;
-  req(cp && isBool(cp.enabled) && typeof cp.factor === 'number' && cp.factor >= 1 && isBool(cp.onlyIfPositive),
-    `${path}.closerPenalty`, '{ enabled: boolean, factor: number >= 1, onlyIfPositive: boolean }');
+  req(cp && isBool(cp.enabled) && typeof cp.factor === 'number' && cp.factor >= 0 && isBool(cp.onlyIfPositive)
+    && ROUNDINGS.includes(cp.rounding),
+    `${path}.closerPenalty`, `{ enabled: boolean, factor: number >= 0, onlyIfPositive: boolean, rounding: ${ROUNDINGS.join(' | ')} }`);
 
   const g = r.guards;
   req(g && isInt(g.maxRounds, 1) && isInt(g.maxTurnsPerRound, 1), `${path}.guards`,
@@ -71,10 +82,14 @@ export function validateRules(r, path = 'rules') {
     rows: r.rows,
     initialReveals: r.initialReveals,
     endScore: r.endScore,
+    goal: r.goal,
+    jokers: Object.freeze({ count: j.count, points: j.points }),
     firstPlayer: r.firstPlayer,
     emptyDrawPile: r.emptyDrawPile,
     columnClear: Object.freeze({ enabled: cc.enabled, atFinalCount: cc.atFinalCount }),
-    closerPenalty: Object.freeze({ enabled: cp.enabled, factor: cp.factor, onlyIfPositive: cp.onlyIfPositive }),
+    rowClear: Object.freeze({ enabled: rc.enabled }),
+    closerPenalty: Object.freeze({ enabled: cp.enabled, factor: cp.factor, onlyIfPositive: cp.onlyIfPositive,
+      rounding: cp.rounding }),
     guards: Object.freeze({ maxRounds: g.maxRounds, maxTurnsPerRound: g.maxTurnsPerRound })
   });
 }

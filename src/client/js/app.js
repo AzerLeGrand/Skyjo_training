@@ -49,6 +49,46 @@ function pushBlock(rerender) {
   }
 }
 
+// ------------------------------------------------------------------ game modes
+
+/** A game mode by id (null if it does not exist or is disabled). Absent id = the default mode. */
+function findMode(id) {
+  return cfg.modes.list.find(m => m.id === (id || cfg.modes.default)) || null;
+}
+
+/**
+ * Configuration for one game: the same, with the rules of the game's mode, so that every
+ * screen part (grid size, initial reveals...) follows the mode.
+ */
+const gameConfig = (mode) => ({ ...cfg, rules: mode.rules, gameMode: mode });
+
+/** AI levels offered in a mode (soloLevels, or every level of the menu). */
+function soloLevelsOf(mode) {
+  const menu = cfg.ai.levels.filter(l => l.menu);
+  return mode.soloLevels.length ? menu.filter(l => mode.soloLevels.includes(l.id)) : menu;
+}
+
+/**
+ * Game mode chooser: a list and the description of the chosen mode. The choice is remembered
+ * on the phone. Returns null when only one mode is offered.
+ * @param {object[]} modes - modes offered here.
+ * @param {(mode: object) => void} onPick - called with the chosen mode, now and on each change.
+ */
+function modePicker(modes, onPick) {
+  const fallback = modes.find(m => m.id === cfg.modes.default) || modes[0];
+  const initial = modes.find(m => m.id === store.getGameMode()) || fallback;
+  onPick(initial);
+  if (modes.length < 2) return null;
+  const desc = h('p.muted.small.mode-desc', initial.description);
+  const select = h('select.mode-select', { id: 'gameMode', on: { change: () => {
+    const m = modes.find(x => x.id === select.value) || fallback;
+    store.setGameMode(m.id);
+    desc.textContent = m.description;
+    onPick(m);
+  } } }, modes.map(m => h('option', { value: m.id, selected: m.id === initial.id ? true : undefined }, m.label)));
+  return [h('label', { for: 'gameMode' }, t('modeLabel')), select, desc];
+}
+
 function stopCurrent() {
   if (current) current.destroy();
   current = null;
@@ -75,13 +115,14 @@ function showHome() {
     refreshProfile(p);
     fn();
   };
-  const resumeLevel = saved && cfg.ai.levels.some(l => l.id === saved.levelId);
+  // A saved game can be resumed if its level and its mode still exist (no gameMode: a classic game)
+  const resumeLevel = saved && cfg.ai.levels.some(l => l.id === saved.levelId) && findMode(saved.gameMode);
   const seat = store.getOnlineSeat();
   mount(root,
     h('section.home',
       h('h1', t('appTitle')),
       h('label', { for: 'pseudo' }, t('pseudoLabel')), input, err,
-      resumeLevel ? h('button.primary', { type: 'button', on: { click: withPseudo(() => startSolo(saved.levelId, saved)) } }, t('resumeSolo')) : null,
+      resumeLevel ? h('button.primary', { type: 'button', on: { click: withPseudo(() => startSolo(saved.levelId, saved, findMode(saved.gameMode))) } }, t('resumeSolo')) : null,
       h('button' + (resumeLevel ? '' : '.primary'), { type: 'button', on: { click: withPseudo(showLevels) } }, t('playSolo')),
       seat ? h('button.primary', { type: 'button', on: { click: withPseudo(() => startOnline({ resume: seat })) } }, t('resumeOnline', { code: seat.code })) : null,
       seat ? h('button.link', { type: 'button', on: { click: () => { store.setOnlineSeat(null); showHome(); } } }, t('forgetOnline')) : null,
@@ -93,10 +134,18 @@ function showHome() {
 }
 
 function showLevels() {
+  let mode = null;
+  const levels = h('div.level-list');
+  const showLevelButtons = () => {
+    levels.replaceChildren(...soloLevelsOf(mode).map(l =>
+      h('button', { type: 'button', on: { click: () => startSolo(l.id, null, mode) } }, l.label)));
+  };
+  const picker = modePicker(cfg.modes.list.filter(m => m.solo), (m) => { mode = m; showLevelButtons(); });
   mount(root,
     h('section.home',
       h('h1', t('chooseLevel')),
-      cfg.ai.levels.filter(l => l.menu).map(l => h('button', { type: 'button', on: { click: () => startSolo(l.id, null) } }, l.label)),
+      picker,
+      levels,
       h('button.link', { type: 'button', on: { click: showHome } }, t('back'))));
 }
 
@@ -108,11 +157,20 @@ function showLobby() {
     autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false'
   });
   const err = h('p.error');
-  // Number of players of a new room: 2 to online.maxPlayers (the list is hidden when only 2 is allowed)
-  const max = cfg.online.maxPlayers || 2;
+  // Number of players of a new room: 2 to online.maxPlayers, and at most what the mode's deck
+  // can serve (the list is hidden when only 2 is allowed)
+  let mode = null;
   const players = h('select.players-select', { id: 'players' });
-  for (let n = 2; n <= max; n++) players.append(h('option', { value: String(n) }, t('playersOption', { n })));
-  const create = () => startOnline({ create: pseudo, players: Number(players.value) || 2 });
+  const playersLabel = h('label', { for: 'players' }, t('playersLabel'));
+  const fillPlayers = () => {
+    const max = Math.min(cfg.online.maxPlayers || 2, mode.maxPlayers);
+    const keep = Math.min(Number(players.value) || 2, max);
+    players.replaceChildren();
+    for (let n = 2; n <= max; n++) players.append(h('option', { value: String(n), selected: n === keep ? true : undefined }, t('playersOption', { n })));
+    players.hidden = playersLabel.hidden = max <= 2;
+  };
+  const picker = modePicker(cfg.modes.list, (m) => { mode = m; fillPlayers(); });
+  const create = () => startOnline({ create: pseudo, players: Number(players.value) || 2, gameMode: mode.id });
   const join = () => {
     const c = code.value.trim().toUpperCase();
     if (c.length !== cfg.online.codeLength) { err.textContent = t('codeInvalid', { n: cfg.online.codeLength }); return; }
@@ -121,8 +179,9 @@ function showLobby() {
   mount(root,
     h('section.home',
       h('h1', t('playOnline')),
-      max > 2 ? h('label', { for: 'players' }, t('playersLabel')) : null,
-      max > 2 ? players : null,
+      picker,
+      playersLabel,
+      players,
       h('button.primary', { type: 'button', on: { click: create } }, t('createRoom')),
       h('label', { for: 'code' }, t('codeLabel')), code, err,
       h('button', { type: 'button', on: { click: join } }, t('joinRoom')),
@@ -150,7 +209,7 @@ function startOnline(opts) {
         h('button', { type: 'button', on: { click: () => { controller.leave(); showHome(); } } }, t('cancel'))));
       return;
     }
-    if (!view) view = createGameView(root, cfg, controller, {
+    if (!view) view = createGameView(root, gameConfig(findMode(controller.gameModeId()) || findMode()), controller, {
       home: showHome,
       playAgain: () => controller.nextRound(),
       leave: () => { controller.leave(); showHome(); }
@@ -168,13 +227,14 @@ function startOnline(opts) {
   controller.start();
 }
 
-function startSolo(levelId, saved) {
+function startSolo(levelId, saved, mode) {
   stopCurrent();
   if (!ai) ai = createAiClient(cfg);
   if (!analyzer) analyzer = createAiClient(cfg);
   let view = null;
   const controller = createSoloController(cfg, {
     levelId,
+    gameMode: mode,
     saved,
     ai,
     analyzer,
@@ -182,9 +242,9 @@ function startSolo(levelId, saved) {
     onError: (err) => { console.error(err); alertBox(err.message); }
   });
   current = controller;
-  view = createGameView(root, cfg, controller, {
+  view = createGameView(root, gameConfig(mode), controller, {
     home: showHome,
-    playAgain: () => startSolo(levelId, null)
+    playAgain: () => startSolo(levelId, null, mode)
   });
   controller.start();
 }

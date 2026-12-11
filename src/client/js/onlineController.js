@@ -16,7 +16,7 @@ import { announceAchievements } from './achievements.js';
 
 /**
  * @param {object} cfg - public configuration.
- * @param {object} opts - { create: pseudo, players } | { join: { code, pseudo } } | { resume: { code, token } },
+ * @param {object} opts - { create: pseudo, players, gameMode } (gameMode: id of a game mode) | { join: { code, pseudo } } | { resume: { code, token } },
  *                        plus onChange(), onError(err), onLeave()
  */
 export function createOnlineController(cfg, opts) {
@@ -60,7 +60,7 @@ export function createOnlineController(cfg, opts) {
       attempt = 0;
       if (seatInfo) socket.send(JSON.stringify({ type: 'resume', code: seatInfo.code, token: seatInfo.token }));
       else if (opts.join) socket.send(JSON.stringify({ type: 'join', code: opts.join.code, pseudo: opts.join.pseudo }));
-      else socket.send(JSON.stringify({ type: 'create', pseudo: opts.create, players: opts.players || 2 }));
+      else socket.send(JSON.stringify({ type: 'create', pseudo: opts.create, players: opts.players || 2, gameMode: opts.gameMode }));
       opts.onChange();
     };
     socket.onmessage = (ev) => {
@@ -142,6 +142,8 @@ export function createOnlineController(cfg, opts) {
       return [n[me] || t('you'), n[1 - me] || t('opponent')];
     },
     code: () => (state ? state.code : seatInfo ? seatInfo.code : null),
+    /** Id of the room's game mode (null until the server has answered; absent = the default mode). */
+    gameModeId: () => (state ? state.mode || cfg.modes.default : null),
     /** Number of seats of the room (2 until the server has answered). */
     players: () => (state && state.players ? state.players : state ? state.names.length : opts.players || 2),
     /** Pseudo of each seat (null for a free seat in the waiting room). */
@@ -176,7 +178,7 @@ export function createOnlineController(cfg, opts) {
     canAct() {
       const v = state && state.view;
       if (!v || !connected) return false;
-      if (v.phase === 'setup') return v.revealsDone[v.you] < cfg.rules.initialReveals;
+      if (v.phase === 'setup') return v.revealsDone[v.you] < v.rules.initialReveals;
       return v.phase === 'turn' && v.current === v.you;
     },
     thinking: () => false,

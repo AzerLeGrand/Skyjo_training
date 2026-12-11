@@ -41,6 +41,8 @@ export function validateUi(u, path = 'ui') {
     req(typeof c.cls === 'string' && /^[a-z0-9-]+$/.test(c.cls), `${path}.cardColors[${i}].cls`, 'a CSS class suffix');
     prev = c.max;
   });
+  req(u.joker && typeof u.joker.text === 'string' && u.joker.text.length > 0 && typeof u.joker.cls === 'string'
+    && /^[a-z0-9-]+$/.test(u.joker.cls), `${path}.joker`, '{ text: a text, cls: a CSS class suffix }');
   const a = u.animations;
   const ap = `${path}.animations`;
   req(a && typeof a === 'object', ap, 'an object');

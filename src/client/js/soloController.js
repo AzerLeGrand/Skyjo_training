@@ -28,12 +28,15 @@ function serialize(game) {
 
 /**
  * @param {object} cfg - public configuration.
- * @param {object} opts - { levelId, saved, ai, analyzer, onChange(), onError(err) }
- *   ai: worker client for the opponent; analyzer: second worker for advice and reviews
+ * @param {object} opts - { levelId, gameMode, saved, ai, analyzer, onChange(), onError(err) }
+ *   gameMode: the game mode (an item of cfg.modes.list); ai: worker client for the opponent;
+ *   analyzer: second worker for advice and reviews
  */
 export function createSoloController(cfg, opts) {
   const level = cfg.ai.levels.find(l => l.id === opts.levelId);
   if (!level) throw new Error('Unknown level ' + opts.levelId);
+  const gameMode = opts.gameMode;
+  if (!gameMode) throw new Error('Game mode required');
   let game;
   // Human decisions of the current round, re-evaluated by the end-of-round review
   let decisions = [];
@@ -41,12 +44,12 @@ export function createSoloController(cfg, opts) {
   // Review costs of the finished rounds of this game (for the statistics)
   let reviewTotals = { cost: 0, moves: 0 };
   if (opts.saved) {
-    game = { ...opts.saved.game, rules: cfg.rules, rng: makeRng(randomSeed()) };
+    game = { ...opts.saved.game, rules: gameMode.rules, rng: makeRng(randomSeed()) };
     decisions = opts.saved.decisions || [];
     turnNo = opts.saved.turnNo || 0;
     reviewTotals = opts.saved.reviewTotals || reviewTotals;
   } else {
-    game = createGame(cfg.rules, makeRng(randomSeed()));
+    game = createGame(gameMode.rules, makeRng(randomSeed()));
   }
   let aiBusy = false;
   let destroyed = false;
@@ -57,7 +60,7 @@ export function createSoloController(cfg, opts) {
   function changed() {
     if (destroyed) return;
     store.setSoloGame(game.phase === 'gameOver' ? null
-      : { levelId: level.id, game: serialize(game), decisions, turnNo, reviewTotals });
+      : { levelId: level.id, gameMode: gameMode.id, game: serialize(game), decisions, turnNo, reviewTotals });
     opts.onChange();
   }
 
@@ -89,9 +92,11 @@ export function createSoloController(cfg, opts) {
   function postStats() {
     if (statsSent) return;
     statsSent = true;
+    if (!gameMode.stats) return; // this game mode is not counted in the statistics
     const pseudo = store.getPseudo();
     const sent = sendStats({
       pseudo,
+      gameMode: gameMode.id,
       mode: 'solo',
       level: level.id,
       result: game.winner === -1 ? 'draw' : game.winner === HUMAN ? 'win' : 'loss',
@@ -115,7 +120,7 @@ export function createSoloController(cfg, opts) {
     try {
       for (;;) {
         if (destroyed) return;
-        if (game.phase === 'setup' && game.revealsDone[AI] < cfg.rules.initialReveals) {
+        if (game.phase === 'setup' && game.revealsDone[AI] < game.rules.initialReveals) {
           const reveals = await opts.ai.reveals(level.id, getView(game, AI));
           if (destroyed) return;
           for (const pos of reveals) applyAction(game, AI, { type: 'reveal', pos });
@@ -145,13 +150,14 @@ export function createSoloController(cfg, opts) {
     mode: 'solo',
     names: [t('you'), t('aiLevel', { level: level.label })],
     levelId: level.id,
+    gameMode,
     /** Customization [mine, AI's], or null when customization is off. */
     profiles: () => (cfg.profile.enabled ? [myProfile(cfg), cfg.profile.ai] : null),
     view: () => getView(game, HUMAN),
     /** True when the human may act now. */
     canAct() {
       if (aiBusy) return false;
-      if (game.phase === 'setup') return game.revealsDone[HUMAN] < cfg.rules.initialReveals;
+      if (game.phase === 'setup') return game.revealsDone[HUMAN] < game.rules.initialReveals;
       return game.phase === 'turn' && game.current === HUMAN;
     },
     thinking: () => aiBusy,

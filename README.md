@@ -16,6 +16,10 @@ Skyjo classique, pensé pour le téléphone :
   (plateaux, pioche, défausse, scores, réactions, animations) sans jamais une carte cachée et ne compte pas comme
   joueur ; elle peut aussi regarder un salon créé sur un téléphone. Pendant qu'un écran regarde, chaque téléphone
   n'affiche que son propre plateau (`tv.phoneHidesOpponents`). Réglages dans la section `tv` de la config.
+- **modes de jeu**, choisis à la création d'une partie solo, d'un salon ou depuis la TV (section `modes` de la config) :
+  Classique, Partie rapide (fin à 50 points), Mini grille (3 colonnes), Jokers (7 jokers à 0 point qui complètent
+  une colonne), Inversé (le plus haut total gagne, fin à 1000 points, score du fermeur divisé par 2 s'il n'a pas le
+  plus haut score). Seules les parties en Classique comptent dans les statistiques et les succès (`stats`).
 
 Interface en français, code et commentaires en anglais. Valeurs par défaut dans `config.default.yml` (versionné) ; réglages perso, facultatifs, dans `config.yml` (seulement les valeurs qui changent).
 
@@ -31,7 +35,7 @@ Outils :
 
 ```
 node scripts/simulate.js recommandee prudente 20000 [graine]   # duel de stratégies heuristiques
-node scripts/bench.js [niveau ...] [--games N]                 # force des niveaux d'IA
+node scripts/bench.js [niveau ...] [--games N] [--mode id]     # force des niveaux d'IA (dans un mode de jeu)
 node scripts/update.js [--restart]                             # mise à jour sur le VPS (docs/INSTALL.md)
 ```
 

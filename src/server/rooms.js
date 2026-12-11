@@ -18,6 +18,7 @@ import { randomInt, randomBytes } from 'node:crypto';
 import { createGame, applyAction, getView, startNextRound, RuleError } from '../shared/rules.js';
 import { makeRng, randomSeed } from '../shared/rng.js';
 import { log } from './logger.js';
+import { findMode } from './modes.js';
 
 const count = (v) => Number.isInteger(v) && v >= 0;
 /** Saved series score is readable (rooms saved before the series existed have none). */
@@ -76,6 +77,7 @@ export function createRoomManager(cfg, hooks = {}) {
       code: room.code,
       seats: room.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, left: !!s.left } : null)),
       game,
+      mode: room.mode,
       series: room.series,
       gameNo: room.gameNo || 0,
       ready: room.ready.slice(),
@@ -86,7 +88,7 @@ export function createRoomManager(cfg, hooks = {}) {
   }
 
   function startGame(room) {
-    room.game = createGame(cfg.rules, makeRng(randomSeed()), room.seats.length);
+    room.game = createGame(findMode(cfg.modes, room.mode).rules, makeRng(randomSeed()), room.seats.length);
     room.gameNo = (room.gameNo || 0) + 1; // tells a rematch apart from the previous game
     room.ready = falses(room.seats.length);
     room.recorded = false;
@@ -129,6 +131,7 @@ export function createRoomManager(cfg, hooks = {}) {
       type: 'state',
       code: room.code,
       players: room.seats.length,
+      mode: room.mode,
       names: room.seats.map(s => (s ? s.pseudo : null)),
       connected: room.seats.map(s => !!(s && s.conn)),
       left: room.seats.map(s => !!(s && s.left)),
@@ -139,24 +142,31 @@ export function createRoomManager(cfg, hooks = {}) {
     };
   }
 
-  /** Check the number of players asked for a new room. */
-  function checkNewRoom(players) {
-    if (!Number.isInteger(players) || players < 2 || players > online.maxPlayers) throw new RoomError('badPlayers');
+  /**
+   * Check the game mode (modes.default if absent) and the number of players asked for a new room.
+   * @returns {object} the mode.
+   */
+  function checkNewRoom(players, modeId) {
+    const mode = findMode(cfg.modes, modeId);
+    if (!mode) throw new RoomError('badMode');
+    if (!Number.isInteger(players) || players < 2 || players > Math.min(online.maxPlayers, mode.maxPlayers)) throw new RoomError('badPlayers');
     if (rooms.size >= online.maxRooms) throw new RoomError('tooManyRooms');
+    return mode;
   }
 
   /** Empty room object (not registered yet). */
-  const blankRoom = (players) => ({ code: newCode(), seats: new Array(players).fill(null), game: null,
+  const blankRoom = (players, mode) => ({ code: newCode(), mode: mode.id, seats: new Array(players).fill(null), game: null,
     ready: falses(players), series: newSeries(players), expiry: null, recorded: false, emptySince: null,
     watchers: new Set(), tv: false });
 
   return {
     /**
-     * Create a room for `players` players (2..online.maxPlayers, 2 if absent); the creator takes seat 0.
+     * Create a room for `players` players (2..online.maxPlayers, 2 if absent) in a game mode
+     * (modes.default if absent); the creator takes seat 0.
      */
-    create(pseudo, conn, players = 2) {
-      checkNewRoom(players);
-      const room = blankRoom(players);
+    create(pseudo, conn, players = 2, modeId = undefined) {
+      const mode = checkNewRoom(players, modeId);
+      const room = blankRoom(players, mode);
       room.seats[0] = { pseudo, token: newToken(), conn };
       rooms.set(room.code, room);
       changed();
@@ -166,9 +176,9 @@ export function createRoomManager(cfg, hooks = {}) {
     /**
      * TV mode: a big screen creates a room for `players` players and watches it; every seat is free.
      */
-    createForTv(conn, players) {
-      checkNewRoom(players);
-      const room = blankRoom(players);
+    createForTv(conn, players, modeId = undefined) {
+      const mode = checkNewRoom(players, modeId);
+      const room = blankRoom(players, mode);
       room.tv = true;
       room.watchers.add(conn);
       rooms.set(room.code, room);
@@ -321,13 +331,17 @@ export function createRoomManager(cfg, hooks = {}) {
           // A room created by a TV may have no player yet
           if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || r.seats.length < 2 || !(r.seats.some(Boolean) || r.tv)) throw new Error('bad room');
           const n = r.seats.length;
+          // Rooms saved before the modes existed were classic games: the default mode
+          const mode = findMode(cfg.modes, r.mode);
+          if (!mode) throw new Error(`mode "${r.mode}" no longer exists or is disabled`);
           const room = {
             code: r.code,
+            mode: mode.id,
             seats: r.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, left: !!s.left, conn: null } : null)),
             series: validSeries(r.series, n) ? { wins: r.series.wins.slice(), draws: r.series.draws } : newSeries(n),
             gameNo: Number.isInteger(r.gameNo) ? r.gameNo : 0,
             // Same as a resumed solo game: the saved state plus the current rules and a fresh RNG
-            game: r.game ? { ...r.game, rules: cfg.rules, rng: makeRng(randomSeed()) } : null,
+            game: r.game ? { ...r.game, rules: mode.rules, rng: makeRng(randomSeed()) } : null,
             ready: Array.isArray(r.ready) && r.ready.length === n ? r.ready.map(Boolean) : falses(n),
             recorded: !!r.recorded,
             expiry: null,

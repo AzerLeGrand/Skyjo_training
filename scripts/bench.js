@@ -4,7 +4,8 @@
  * (config.yml > ai.benchmark), alternating seats, games split across worker threads.
  * Monte-Carlo levels use maxWorlds with no time limit (machine-independent results).
  *
- * Usage: node scripts/bench.js [levelId ...] [--games N]
+ * Usage: node scripts/bench.js [levelId ...] [--games N] [--mode modeId]
+ * --mode plays the rules of a game mode (config.yml > modes), the default mode otherwise.
  */
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
@@ -14,10 +15,12 @@ import { makeRng } from '../src/shared/rng.js';
 import { createHeuristicBot } from '../src/ai/heuristic.js';
 import { createAiPlayer } from '../src/ai/levels.js';
 import { playBotGame } from '../src/ai/simulate.js';
+import { findMode } from '../src/server/modes.js';
 
 // ------------------------------------------------------------------ worker side
-function runChunk({ levelId, games, seed, firstIndex }) {
+function runChunk({ levelId, games, seed, firstIndex, modeId }) {
   const cfg = loadConfig();
+  const rules = findMode(cfg.modes, modeId).rules;
   const rng = makeRng(seed);
   const ai = createAiPlayer(cfg, levelId, rng, { thinkMs: Infinity });
   const oppStrat = cfg.strategies[cfg.ai.benchmark.opponent];
@@ -26,7 +29,7 @@ function runChunk({ levelId, games, seed, firstIndex }) {
   for (let i = 0; i < games; i++) {
     const aiSeat = (firstIndex + i) % 2; // alternate who is player 0
     const bots = aiSeat === 0 ? [ai, opp] : [opp, ai];
-    const r = playBotGame(cfg.rules, bots, rng);
+    const r = playBotGame(rules, bots, rng);
     if (r.winner === -1) res.draws++;
     else if (r.winner === aiSeat) res.wins++;
     else res.losses++;
@@ -47,7 +50,7 @@ if (!isMainThread) {
 }
 
 // ------------------------------------------------------------------ main side
-function benchLevel(levelId, games, seed, workers) {
+function benchLevel(levelId, games, seed, workers, modeId) {
   const file = fileURLToPath(import.meta.url);
   const n = Math.min(workers, games);
   const base = Math.floor(games / n);
@@ -57,7 +60,7 @@ function benchLevel(levelId, games, seed, workers) {
   let done = 0;
   for (let w = 0; w < n; w++) {
     const chunk = base + (extra-- > 0 ? 1 : 0);
-    const data = { levelId, games: chunk, seed: seed + w * 7919, firstIndex };
+    const data = { levelId, games: chunk, seed: seed + w * 7919, firstIndex, modeId };
     firstIndex += chunk;
     jobs.push(new Promise((resolve, reject) => {
       const worker = new Worker(file, { workerData: data });
@@ -91,14 +94,21 @@ async function main() {
     if (!Number.isInteger(games) || games < 1) throw new ConfigError('--games expects a positive integer');
     args.splice(gi, 2);
   }
+  let modeId = cfg.modes.default;
+  const mi = args.indexOf('--mode');
+  if (mi >= 0) {
+    modeId = args[mi + 1];
+    if (!findMode(cfg.modes, modeId)) throw new ConfigError('Unknown or disabled mode: ' + modeId);
+    args.splice(mi, 2);
+  }
   const levels = args.length ? args : cfg.ai.levels.map(l => l.id);
   for (const id of levels) if (!cfg.ai.levels.some(l => l.id === id)) throw new ConfigError('Unknown level: ' + id);
   const workers = b.workers || availableParallelism();
 
-  console.log(`Opponent: ${b.opponent}, ${games} games per level, seed ${b.seed}, ${workers} workers`);
+  console.log(`Mode: ${modeId}, opponent: ${b.opponent}, ${games} games per level, seed ${b.seed}, ${workers} workers`);
   for (const id of levels) {
     const t0 = Date.now();
-    const r = await benchLevel(id, games, b.seed, workers);
+    const r = await benchLevel(id, games, b.seed, workers, modeId);
     const n = r.wins + r.draws + r.losses;
     const p = r.wins / n;
     const half = 1.96 * Math.sqrt(p * (1 - p) / n); // normal approximation of the 95 % interval
