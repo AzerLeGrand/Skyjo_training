@@ -152,6 +152,16 @@ export const fr = {
   stMoveCost: 'Coût moyen par décision',
   statsError: 'Statistiques indisponibles (serveur injoignable).',
 
+  // Achievements
+  achBtn: 'Succès',
+  achTitle: 'Succès',
+  achCount: '{done} sur {total} débloqués par {pseudo}',
+  achDate: 'Débloqué le {date}',
+  achProgress: '{done} / {target}',
+  achUnlocked: 'Succès débloqué',
+  achMore: 'Et {n} autre(s) : voir la page Succès',
+  achError: 'Succès indisponibles (serveur injoignable).',
+
   // Errors (RuleError codes)
   err_notYourTurn: 'Ce n\'est pas ton tour.',
   err_wrongStep: 'Action impossible maintenant.',

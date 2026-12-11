@@ -67,6 +67,15 @@ async function main() {
         if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
         res.json(stats.summary(req.params.pseudo));
       });
+      router.get('/api/achievements/:pseudo', (req, res) => {
+        if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        res.json({ list: stats.achievements(req.params.pseudo) });
+      });
+      // Called by the browser at the end of a game: the achievements to announce (read once)
+      router.post('/api/achievements/:pseudo/new', (req, res) => {
+        if (!pseudoValid(req.params.pseudo)) return res.status(400).json({ error: 'badPseudo' });
+        res.json({ list: stats.takeNew(req.params.pseudo) });
+      });
     }
   });
   const server = createServer(app);

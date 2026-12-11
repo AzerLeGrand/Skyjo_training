@@ -23,9 +23,12 @@ async function post(record) {
   return res.ok;
 }
 
-/** Send a solo game record; kept locally and retried later if the server is unreachable. */
+/**
+ * Send a solo game record; kept locally and retried later if the server is unreachable.
+ * @returns {Promise<boolean>} true when the server recorded it now.
+ */
 export async function sendStats(record) {
-  try { await post(record); } catch { setPending([...pending(), record]); }
+  try { return await post(record); } catch { setPending([...pending(), record]); return false; }
 }
 
 /** Retry the records that could not be sent (called at startup). */
@@ -37,6 +40,20 @@ export async function flushPendingStats() {
     try { await post(r); } catch { left.push(r); }
   }
   setPending(left);
+}
+
+/** Achievements of a pseudo: { list: [{ id, label, description, unlockedAt, progress }] }. */
+export async function fetchAchievements(pseudo) {
+  const res = await fetch('/api/achievements/' + encodeURIComponent(pseudo), { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+/** Achievements unlocked by the last games and not announced yet (the server forgets them). */
+export async function takeNewAchievements(pseudo) {
+  const res = await fetch('/api/achievements/' + encodeURIComponent(pseudo) + '/new', { method: 'POST' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return (await res.json()).list;
 }
 
 /** Aggregated statistics of a pseudo. */

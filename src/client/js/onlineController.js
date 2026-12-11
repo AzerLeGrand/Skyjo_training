@@ -10,6 +10,7 @@
 import { store } from './store.js';
 import { t } from './i18n/fr.js';
 import { getSubscription } from './push.js';
+import { announceAchievements } from './achievements.js';
 
 /**
  * @param {object} cfg - public configuration.
@@ -71,7 +72,10 @@ export function createOnlineController(cfg, opts) {
       } else if (msg.type === 'reaction') {
         if (typeof msg.text === 'string' && controller.onReaction) controller.onReaction(msg.text);
       } else if (msg.type === 'state') {
+        // The server records the game (and its achievements) before sending the final state
+        const wasOver = !!(state && state.view && state.view.phase === 'gameOver');
         state = msg;
+        if (!wasOver && msg.view && msg.view.phase === 'gameOver') announceAchievements(cfg, msg.names[msg.seat], cfg.achievements.toastDelayMs);
         opts.onChange();
       } else if (msg.type === 'error') {
         // A seat that no longer exists (room expired): forget it and leave.
