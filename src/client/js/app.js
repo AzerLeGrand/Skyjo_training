@@ -131,7 +131,11 @@ function startOnline(opts) {
         h('button', { type: 'button', on: { click: () => { controller.leave(); showHome(); } } }, t('cancel'))));
       return;
     }
-    if (!view) view = createGameView(root, cfg, controller, { home: showHome, playAgain: () => controller.nextRound() });
+    if (!view) view = createGameView(root, cfg, controller, {
+      home: showHome,
+      playAgain: () => controller.nextRound(),
+      leave: () => { controller.leave(); showHome(); }
+    });
     view.render();
   };
   const controller = createOnlineController(cfg, {

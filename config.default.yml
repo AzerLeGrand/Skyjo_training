@@ -237,6 +237,7 @@ online:
   maxMessageBytes: 4096
   pingIntervalMs: 25000    # detects phones that went to sleep without closing the connection
   reconnectDelaysMs: [500, 1000, 2000, 4000, 8000]  # client retry delays, the last one repeats
+  showSeries: true         # end of game: show the score of the series played in the room (rematches)
   # Quick reactions during an online game: shown for a moment on the other player's screen.
   # The server only relays a text that is in one of these two lists.
   reactions:

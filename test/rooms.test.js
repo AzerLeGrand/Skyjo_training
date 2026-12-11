@@ -52,3 +52,47 @@ test('an expired room is not restored', async () => {
   assert.equal(b.count(), 0);
   b.close();
 });
+
+/** Play a whole game with the first legal action each time (fast, deterministic enough). */
+function playToEnd(m, room) {
+  for (let guard = 0; guard < 100000 && room.game.phase !== 'gameOver'; guard++) {
+    const g = room.game;
+    if (g.phase === 'roundOver') { m.ready(room, 0); m.ready(room, 1); continue; }
+    const seat = g.phase === 'setup' ? (g.revealsDone[0] < g.rules.initialReveals ? 0 : 1) : g.current;
+    m.act(room, seat, legalActions(g, seat)[0]);
+  }
+  assert.equal(room.game.phase, 'gameOver');
+}
+
+test('rematch: a new game starts in the same room once both accept, and the series counts it', () => {
+  const m = createRoomManager(cfg);
+  const { room } = m.create('Noah', {});
+  m.join(room.code, 'Lea', {});
+  playToEnd(m, room);
+  const s = m.stateFor(room, 0).series;
+  assert.equal(s.wins[0] + s.wins[1] + s.draws, 1);
+  m.ready(room, 0);
+  assert.equal(room.gameNo, 1);
+  assert.deepEqual(m.stateFor(room, 1).ready, [true, false]);
+  m.ready(room, 1);
+  assert.equal(room.gameNo, 2);
+  assert.equal(room.game.phase, 'setup');
+  playToEnd(m, room);
+  const s2 = m.stateFor(room, 1).series;
+  assert.equal(s2.wins[0] + s2.wins[1] + s2.draws, 2);
+  m.close();
+});
+
+test('leaving the room: the opponent is told, no rematch, room deleted when both left', () => {
+  const m = createRoomManager(cfg);
+  const { room, token } = m.create('Noah', {});
+  m.join(room.code, 'Lea', {});
+  playToEnd(m, room);
+  assert.equal(m.leave(room, 0), true);
+  assert.deepEqual(m.stateFor(room, 1).left, [true, false]);
+  assert.throws(() => m.ready(room, 1), { code: 'opponentLeft' });
+  assert.throws(() => m.resume(room.code, token, {}), { code: 'badToken' });
+  assert.equal(m.leave(room, 1), false);
+  assert.equal(m.count(), 0);
+  m.close();
+});

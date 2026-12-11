@@ -130,6 +130,14 @@ export function createOnlineController(cfg, opts) {
     opponentConnected: () => !!(state && state.connected[1 - state.seat]),
     waitingOpponent: () => !state || !state.view,
     waitingReady: () => !!(state && state.ready[state.seat]),
+    opponentReady: () => !!(state && state.ready[1 - state.seat]),
+    opponentLeft: () => !!(state && state.left && state.left[1 - state.seat]),
+    /** Series score in this room, from this phone's side: { me, opp, draws }, or null if hidden. */
+    series() {
+      const s = state && state.series;
+      if (!s) return null;
+      return { me: s.wins[state.seat], opp: s.wins[1 - state.seat], draws: s.draws };
+    },
     view: () => (state ? state.view : null),
     canAct() {
       const v = state && state.view;

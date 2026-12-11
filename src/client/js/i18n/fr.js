@@ -103,6 +103,13 @@ export const fr = {
   youLose: 'Tu perds.',
   draw: 'Match nul.',
   playAgain: 'Rejouer',
+  rematch: 'Revanche',
+  rematchOffered: '{name} propose une revanche.',
+  rematchWaiting: 'En attente de {name}…',
+  opponentLeft: '{name} a quitté le salon.',
+  leaveRoom: 'Quitter le salon',
+  series: 'Série : {me} {a} · {opp} {b}',
+  seriesDraws: ' ({n} nul{s})',
 
   // Training aids
   adviceBtn: 'Conseil',
@@ -167,6 +174,7 @@ export const fr = {
   err_badMessage: 'Message invalide.',
   err_serverError: 'Erreur du serveur.',
   err_generic: 'Erreur : {msg}',
+  err_opponentLeft: 'L\'adversaire a quitté le salon.',
   err_badSubscription: 'Abonnement aux notifications invalide.',
   err_badReaction: 'Réaction inconnue : recharge la page.',
   err_reactionsOff: 'Les réactions sont désactivées.',

@@ -100,8 +100,14 @@ export function attachWebSocket(server, cfg, rooms, pseudoValid, push) {
           case 'react':
             if (!ws.room) throw new RoomError('notInRoom');
             return react(ws, msg.text);
-          case 'leave':
+          case 'leave': {
+            const room = ws.room;
+            if (room) {
+              ws.room = null; // the close below must not count as a disconnection
+              if (rooms.leave(room, ws.seat)) broadcast(room);
+            }
             return ws.close();
+          }
           default:
             throw new RoomError('badMessage');
         }
