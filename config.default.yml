@@ -292,8 +292,9 @@ ai:
       rolloutOpponent: comptage
       pruneZ: 2.5
       pruneTolerance: 0.3
+    # Hidden for now: measured weaker than Expert (61,3 % against ancien-expert), see README
     - id: champion
-      menu: true
+      menu: false
       label: Champion du monde
       type: montecarlo
       minWorlds: 100

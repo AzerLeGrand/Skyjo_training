@@ -49,7 +49,7 @@ Outils :
 
 ```
 node scripts/simulate.js recommandee prudente 20000 [graine]   # duel de stratégies heuristiques
-node scripts/bench.js [niveau ...] [--games N] [--mode id]     # force des niveaux d'IA (dans un mode de jeu)
+node scripts/bench.js [niveau ...] [--games N] [--mode id] [--vs niveau]   # force des niveaux d'IA (dans un mode de jeu, ou en tête-à-tête)
 node scripts/update.js [--restart]                             # mise à jour sur le VPS (docs/INSTALL.md)
 ```
 
@@ -65,19 +65,42 @@ node scripts/update.js [--restart]                             # mise à jour su
 ## Niveaux d'IA
 
 `ai.levels` dans `config.default.yml` (à surcharger dans `config.yml`, niveau repéré par son `id`). `menu: true` affiche le niveau dans le menu solo.
-Mesure du 10/12/2026 (`scripts/bench.js`, 200 parties par niveau contre la stratégie recommandée, places alternées, graine 2026) :
 
-| Niveau | Victoires | Intervalle de confiance à 95 % |
+| Niveau | Comment il joue |
+|---|---|
+| Facile | stratégie heuristique « recommandée » (l'ancien Moyen) |
+| Moyen | Monte-Carlo, 100 mondes au plus (l'ancien Difficile) |
+| Difficile | Monte-Carlo, 600 mondes au plus, simulations avec comptage des cartes |
+| Expert | Monte-Carlo, 1 000 mondes au plus, idem |
+| Champion du monde | Monte-Carlo, 4 000 mondes au plus, jusqu'à 4 s de réflexion (caché : `menu: false`) |
+
+Ce qui rend les trois derniers plus forts :
+- la stratégie jouée dans les simulations (`strategies.comptage`) compte les cartes (une carte inconnue vaut la moyenne
+  des cartes pas encore vues) et ferme la manche plus tôt ; ses réglages ont été trouvés par recherche automatique
+  et elle gagne 64 % de ses parties contre la stratégie recommandée ;
+- beaucoup plus de mondes simulés ; la réflexion est adaptative (`pruneZ`, `pruneTolerance`) : un coup nettement
+  moins bon est abandonné en cours de route, l'IA s'arrête vite sur un coup évident et réfléchit plus quand elle doute ;
+- l'IA garde le coup de sa stratégie de simulation sauf si un autre est nettement meilleur (`switchZ`) : laissée
+  libre, la recherche favorise les coups qui conviennent aux habitudes de cette stratégie (mesuré : 17,5 % de victoires
+  seulement contre l'ancien Difficile avec `switchZ: 0`).
+
+Mesure du 11/12/2026, en tête-à-tête contre l'ancien Expert (niveau caché `ancien-expert`, 400 mondes) :
+`node scripts/bench.js <niveau> --vs ancien-expert --games 160`. Les parties vont par deux avec la même donne et les
+places inversées, ce qui retire une bonne part de la chance de la comparaison.
+
+| Niveau | Victoires contre l'ancien Expert | Intervalle de confiance à 95 % |
 |---|---|---|
-| Facile (profil « prudente ») | 10,5 % | 6,3 % à 14,7 % |
-| Moyen (stratégie recommandée) | 48,0 % | 41,1 % à 54,9 % |
-| Difficile (Monte-Carlo, 100 mondes) | 89,0 % | 84,7 % à 93,3 % |
-| Expert (Monte-Carlo, 400 mondes) | 96,5 % | 94,0 % à 99,0 % |
+| Difficile | 65,0 % | 57,6 % à 72,4 % |
+| Expert | 75,6 % | 69,0 % à 82,3 % |
+| Champion du monde (caché pour l'instant) | 61,3 % | 53,7 % à 68,8 % |
 
-Dans les autres modes (11/12/2026, `--mode`, contre la même stratégie recommandée, qui joue elle aussi le mode) :
-Difficile gagne 91 % des parties en Jokers et 100 % en Inversé (100 parties chacun). En Inversé, l'IA heuristique
-(Facile, Moyen) joue en « miroir » (`src/ai/adapt.js`) : c'est une approximation, plus faible qu'en Classique.
+Au-delà d'environ 1 000 mondes, l'IA ne progresse plus : plus les estimations sont précises, plus elle quitte sa
+stratégie pour des coups qui ne conviennent qu'aux habitudes des simulations. Le Champion reste donc caché tant qu'il
+ne bat pas l'Expert.
 
-Cette mesure utilise le nombre maximal de mondes, sans limite de temps. Sur un téléphone lent, la limite
+Mesure du 10/12/2026 contre la stratégie recommandée (200 parties) : l'ancien Difficile gagnait 89,0 %, l'ancien Expert 96,5 %.
+En Inversé, l'IA heuristique joue en « miroir » (`src/ai/adapt.js`) : c'est une approximation, plus faible qu'en Classique.
+
+Ces mesures utilisent le nombre maximal de mondes, sans limite de temps. Sur un téléphone lent, la limite
 `thinkMs` peut arrêter l'IA avant ce nombre : elle est alors un peu moins forte.
 Le conseil et la revue de fin de manche utilisent le niveau `expert` (réglable dans `ai.advice` et `ai.review`).
