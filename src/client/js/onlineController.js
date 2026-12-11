@@ -7,6 +7,7 @@
  */
 import { store } from './store.js';
 import { t } from './i18n/fr.js';
+import { getSubscription } from './push.js';
 
 /**
  * @param {object} cfg - public configuration.
@@ -63,6 +64,8 @@ export function createOnlineController(cfg, opts) {
       if (msg.type === 'joined') {
         seatInfo = { code: msg.code, token: msg.token };
         store.setOnlineSeat(seatInfo);
+        sendVisibility();
+        sharePush();
       } else if (msg.type === 'state') {
         state = msg;
         opts.onChange();
@@ -87,9 +90,23 @@ export function createOnlineController(cfg, opts) {
     socket.onerror = () => { /* onclose follows and handles the retry */ };
   }
 
+  /** Tell the server whether the game is on screen (no notification while it is). */
+  function sendVisibility() {
+    try { send({ type: 'visibility', visible: document.visibilityState === 'visible' }); } catch { /* offline */ }
+  }
+
+  /** Give this phone's push subscription to the room, if notifications are allowed. */
+  function sharePush() {
+    getSubscription(cfg)
+      .then((sub) => { if (sub) send({ type: 'push', subscription: sub }); })
+      .catch((err) => console.warn('Push subscription not shared:', err));
+  }
+
   // Coming back from sleep: reconnect at once instead of waiting for the next retry.
   function onVisible() {
-    if (document.visibilityState !== 'visible' || destroyed) return;
+    if (destroyed) return;
+    if (ws && ws.readyState === WebSocket.OPEN) sendVisibility();
+    if (document.visibilityState !== 'visible') return;
     if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
       clearTimeout(retryTimer); retryTimer = null; attempt = 0;
       connect();
@@ -119,6 +136,8 @@ export function createOnlineController(cfg, opts) {
     thinking: () => false,
     act(action) { send({ type: 'action', action }); },
     nextRound() { send({ type: 'ready' }); },
+    /** Notifications were just allowed on this phone: give the subscription to the room. */
+    sharePush,
     result() {
       const v = state && state.view;
       if (!v || v.phase !== 'gameOver') return null;

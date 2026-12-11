@@ -69,8 +69,9 @@ export function attentionFor(room, seat) {
 /**
  * @param {object} cfg - validated configuration (push, online).
  * @param {object} rooms - room manager (setPush to forget dead subscriptions).
+ * @param {object} [deps] - { send } replaces web-push's sendNotification (tests).
  */
-export async function createPushNotifier(cfg, rooms) {
+export async function createPushNotifier(cfg, rooms, { send: deliver = sendNotification } = {}) {
   const p = cfg.push;
   if (!p.enabled) return { publicKey: null, check() {} };
   const keys = await loadKeys(p.keysFile);
@@ -80,7 +81,7 @@ export async function createPushNotifier(cfg, rooms) {
     const s = room.seats[seat];
     const payload = JSON.stringify({ title: t('pushTitle', { code: room.code }), body: text, tag: room.code, url: '/?resume=1' });
     try {
-      await sendNotification(s.push, payload, { vapidDetails, TTL: p.ttlSeconds, urgency: p.urgency });
+      await deliver(s.push, payload, { vapidDetails, TTL: p.ttlSeconds, urgency: p.urgency });
     } catch (err) {
       // 404 / 410: the phone removed the subscription (app deleted, notifications turned off)
       if (err.statusCode === 404 || err.statusCode === 410) {
