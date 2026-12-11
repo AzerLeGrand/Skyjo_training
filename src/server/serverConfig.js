@@ -84,6 +84,17 @@ export function validatePwa(p, path = 'pwa') {
   return { ...p };
 }
 
+export function validatePush(p, path = 'push') {
+  req(p && typeof p === 'object', path, 'an object');
+  req(typeof p.enabled === 'boolean', `${path}.enabled`, 'true or false');
+  req(typeof p.subject === 'string' && /^(https:\/\/|mailto:)\S+$/.test(p.subject), `${path}.subject`,
+    'an address starting with https:// or mailto:');
+  req(typeof p.keysFile === 'string' && p.keysFile.length > 0, `${path}.keysFile`, 'a file path');
+  req(posInt(p.ttlSeconds), `${path}.ttlSeconds`, 'an integer >= 1 (seconds)');
+  req(['very-low', 'low', 'normal', 'high'].includes(p.urgency), `${path}.urgency`, 'very-low, low, normal or high');
+  return { ...p };
+}
+
 /** Pseudo check shared by the HTTP and WebSocket handlers. */
 export function makePseudoValidator(p) {
   const re = new RegExp(p.pattern, 'u');

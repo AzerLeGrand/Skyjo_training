@@ -211,6 +211,18 @@ pwa:
   backgroundColor: "#0d0f2a" # splash screen while the app starts
   orientation: portrait      # portrait | landscape | any
 
+# ------------------------------------------------------------------ notifications (online play)
+# Push notifications: "it's your turn", "your opponent joined", "your opponent is ready".
+# On iPhone they need iOS 16.4 or later and the app added to the home screen.
+push:
+  enabled: true
+  # Contact given to the push services (Apple, Google, Mozilla): https://... or mailto:...
+  # Apple refuses https://localhost.
+  subject: "https://skyjo.azerlegrand.fr"
+  keysFile: data/vapid.json  # server keys, created on first start (keep them private)
+  ttlSeconds: 86400          # how long a push service keeps a notification for a phone that is off
+  urgency: high              # very-low | low | normal | high
+
 # ------------------------------------------------------------------ online play
 online:
   wsPath: /ws              # WebSocket address (nginx must forward it with the Upgrade headers)

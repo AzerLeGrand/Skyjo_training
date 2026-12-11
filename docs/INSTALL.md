@@ -467,7 +467,7 @@ Relance l'appli avec le nouveau script :
 node scripts/update.js --restart
 ```
 
-Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`), les parties en ligne en cours dans `data/rooms.json` (valeur de `online.roomsFile`). Ces fichiers ne sont pas touchés par `git pull` : le dossier `data/` est ignoré par git. Le script de mise à jour en garde aussi une copie dans `backups/`.
+Les statistiques des joueurs sont dans le fichier `data/stats.json` du dossier de l'appli (valeur de `server.statsFile`), les parties en ligne en cours dans `data/rooms.json` (valeur de `online.roomsFile`). Les clés du serveur pour les notifications sont dans `data/vapid.json` (valeur de `push.keysFile`), créées au premier démarrage : si ce fichier est perdu, chaque joueur doit réactiver les notifications. Ces fichiers ne sont pas touchés par `git pull` : le dossier `data/` est ignoré par git. Le script de mise à jour en garde aussi une copie dans `backups/`.
 
 Pour en faire une sauvegarde sur ton PC, tape cette commande sur ton PC (pas sur le VPS). L'utilisateur `skyjo` n'a pas de mot de passe, on passe donc par `root` :
 

@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import { validateRules, ConfigError } from '../shared/rulesConfig.js';
 import { validateStrategies } from '../ai/strategy.js';
 import { validateAi } from '../ai/levels.js';
-import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validateUpdate } from './serverConfig.js';
+import { validateServer, validatePseudo, validateUi, validateOnline, validatePwa, validatePush, validateUpdate } from './serverConfig.js';
 import { mergeConfig, diffEntries, unknownPaths, formatPath } from './configMerge.js';
 
 export { ConfigError };
@@ -85,6 +85,7 @@ export function validateConfig(data) {
     ui: validateUi(data.ui),
     online: validateOnline(data.online),
     pwa: validatePwa(data.pwa),
+    push: validatePush(data.push),
     update: validateUpdate(data.update)
   });
 }

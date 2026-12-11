@@ -60,8 +60,9 @@ export function createRoomManager(cfg, hooks = {}) {
     }
     return {
       code: room.code,
-      seats: room.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token } : null)),
+      seats: room.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null } : null)),
       game,
+      gameNo: room.gameNo || 0,
       ready: room.ready.slice(),
       recorded: room.recorded,
       emptySince: room.emptySince
@@ -70,6 +71,7 @@ export function createRoomManager(cfg, hooks = {}) {
 
   function startGame(room) {
     room.game = createGame(cfg.rules, makeRng(randomSeed()));
+    room.gameNo = (room.gameNo || 0) + 1; // tells a rematch apart from the previous game
     room.ready = [false, false];
     room.recorded = false;
   }
@@ -113,6 +115,7 @@ export function createRoomManager(cfg, hooks = {}) {
       const seat = seatOf(room, token);
       const old = room.seats[seat].conn;
       room.seats[seat].conn = conn;
+      room.seats[seat].visible = true; // until the phone says it went to the background
       if (old && old !== conn) old.replaced = true; // previous socket of the same phone
       scheduleExpiry(room);
       changed();
@@ -150,6 +153,17 @@ export function createRoomManager(cfg, hooks = {}) {
       changed();
     },
 
+    /** Save the push subscription of a seat's phone (null to remove it). */
+    setPush(room, seat, subscription) {
+      room.seats[seat].push = subscription;
+      changed();
+    },
+
+    /** The phone of a seat shows the game (true) or went to the background (false). */
+    setVisible(room, seat, visible) {
+      room.seats[seat].visible = visible;
+    },
+
     /** Message describing the room, personalized for a seat. */
     stateFor(room, seat) {
       return {
@@ -179,7 +193,8 @@ export function createRoomManager(cfg, hooks = {}) {
           if (!r || typeof r.code !== 'string' || !Array.isArray(r.seats) || !r.seats[0]) throw new Error('bad room');
           const room = {
             code: r.code,
-            seats: r.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, conn: null } : null)),
+            seats: r.seats.map(s => (s ? { pseudo: s.pseudo, token: s.token, push: s.push || null, conn: null } : null)),
+            gameNo: Number.isInteger(r.gameNo) ? r.gameNo : 0,
             // Same as a resumed solo game: the saved state plus the current rules and a fresh RNG
             game: r.game ? { ...r.game, rules: cfg.rules, rng: makeRng(randomSeed()) } : null,
             ready: Array.isArray(r.ready) ? r.ready.slice(0, 2) : [false, false],

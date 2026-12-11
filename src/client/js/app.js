@@ -10,6 +10,7 @@ import { createAiClient } from './aiClient.js';
 import { createSoloController } from './soloController.js';
 import { createGameView } from './views/gameView.js';
 import { createOnlineController } from './onlineController.js';
+import { isInstalled, pushStatus, enablePush } from './push.js';
 
 const root = document.getElementById('app');
 let cfg = null;
@@ -23,9 +24,25 @@ function pseudoValid(p) {
   return len >= minLength && len <= maxLength && new RegExp(pattern, 'u').test(p);
 }
 
-/** True when the app runs from its home screen icon (installed PWA). */
-function isInstalled() {
-  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/**
+ * Turn notifications for online play: button to allow them, or a line saying why they
+ * are not available. Returns null when there is nothing to show.
+ * @param {() => void} rerender - redraws the screen once the answer is known.
+ */
+function pushBlock(rerender) {
+  switch (pushStatus(cfg)) {
+    case 'default':
+      return h('button', { type: 'button', on: { click: () => {
+        enablePush(cfg)
+          .then((sub) => { if (sub && current && current.sharePush) current.sharePush(); })
+          .catch((err) => alertBox(t('pushError', { msg: err.message })))
+          .finally(rerender);
+      } } }, t('pushEnable'));
+    case 'granted': return h('p.muted.small', t('pushOn'));
+    case 'denied': return h('p.muted.small', t('pushDenied'));
+    case 'install': return h('p.muted.small', t('pushNeedInstall'));
+    default: return null; // off on the server, or browser without notifications
+  }
 }
 
 function stopCurrent() {
@@ -65,7 +82,7 @@ function showHome() {
       seat ? h('button.link', { type: 'button', on: { click: () => { store.setOnlineSeat(null); showHome(); } } }, t('forgetOnline')) : null,
       h('button', { type: 'button', on: { click: withPseudo(showLobby) } }, t('playOnline')),
       h('button', { type: 'button', on: { click: withPseudo(showStats) } }, t('statsBtn')),
-      isInstalled() ? null : h('p.muted.small', t('installHint'))));
+      isInstalled() ? pushBlock(showHome) : h('p.muted.small', t('installHint'))));
 }
 
 function showLevels() {
@@ -110,6 +127,7 @@ function startOnline(opts) {
         code ? h('p.muted', t('shareCode')) : null,
         code ? h('p.code', code) : null,
         h('p.muted', controller.connected() ? t('waitingOpponent') : t('connecting')),
+        pushBlock(renderOnline),
         h('button', { type: 'button', on: { click: () => { controller.leave(); showHome(); } } }, t('cancel'))));
       return;
     }
@@ -202,8 +220,14 @@ async function boot() {
       h('button', { type: 'button', on: { click: boot } }, t('retry'))));
     return;
   }
-  showHome();
   flushPendingStats();
+  // Opened from a notification: go straight back to the online game
+  if (new URLSearchParams(location.search).has('resume')) {
+    history.replaceState(null, '', '/');
+    const seat = store.getOnlineSeat();
+    if (seat && pseudoValid(store.getPseudo())) return startOnline({ resume: seat });
+  }
+  showHome();
 }
 
 // Service worker: needed to install the app and to receive notifications. No offline cache.
