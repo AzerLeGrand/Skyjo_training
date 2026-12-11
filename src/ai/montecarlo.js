@@ -16,9 +16,10 @@
  */
 import { applyAction } from '../shared/rules.js';
 import { deckCounts } from '../shared/deck.js';
-import { colSlots, hiddenCount, cloneBoard } from '../shared/board.js';
+import { colSlots, hiddenCount, cloneBoard, JOKER } from '../shared/board.js';
 import { shuffle } from '../shared/rng.js';
 import { createHeuristicBot } from './heuristic.js';
+import { adaptView } from './adapt.js';
 
 export const OBJECTIVES = ['scoreDiff', 'gameAware'];
 
@@ -40,7 +41,10 @@ export function unseenPool(view) {
   for (const v of view.discard) take(v);
   if (view.drawn !== null) take(view.drawn);
   const pool = [];
-  for (const [v, n] of Object.entries(counts)) for (let i = 0; i < n; i++) pool.push(Number(v));
+  for (const [v, n] of Object.entries(counts)) {
+    const card = v === JOKER ? JOKER : Number(v);
+    for (let i = 0; i < n; i++) pool.push(card);
+  }
   const unknown = hiddenCount(view.boards[0]) + hiddenCount(view.boards[1]) + view.deckSize;
   if (pool.length !== unknown) throw new Error(`Inconsistent view: ${pool.length} unseen cards for ${unknown} unknown slots`);
   return pool;
@@ -82,8 +86,13 @@ function revealSlots(rules, board) {
   return out;
 }
 
-/** Candidate actions for the current turn step of the view's player. */
-export function candidates(view) {
+/**
+ * Candidate actions for the current turn step of the view's player.
+ * The pruning compares card values, so it works on the view adapted to a classic game
+ * (see adapt.js); the actions (slot positions) are the same in the real game.
+ */
+export function candidates(realView) {
+  const view = adaptView(realView).view;
   const rules = view.rules;
   const board = view.boards[view.you];
   const out = [];
@@ -239,6 +248,7 @@ export function createMonteCarloAI(opts) {
     }
     const h = world.history[world.history.length - 1];
     let value = h.scores[1 - me] - h.scores[me];
+    if (world.rules.goal === 'highest') value = -value; // the highest score wins
     if (objective === 'gameAware' && world.phase === 'gameOver') {
       value += gameAwareWeight * (world.winner === me ? 1 : world.winner === -1 ? 0 : -1);
     }
@@ -252,7 +262,8 @@ export function createMonteCarloAI(opts) {
    *   keepSamples: also return each candidate's value in every world (for paired comparisons).
    * @param {object[]} [extra] - actions to evaluate even if pruned (e.g. the move a player chose).
    * @returns {{ candidates: {action: object, mean: number}[], worlds: number, ms: number }}
-   *          candidates sorted best first; mean = average (opponent score - my score).
+   *          candidates sorted best first; mean = average (opponent score - my score),
+   *          or (my score - opponent score) when the highest total wins.
    */
   function analyze(view, budget = {}, extra = []) {
     if (view.phase !== 'turn' || view.current !== view.you) throw new Error('AI asked to play out of turn');

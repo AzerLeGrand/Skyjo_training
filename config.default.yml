@@ -33,6 +33,10 @@ rules:
   rows: 3
   initialReveals: 2        # cards each player reveals before the first turn
   endScore: 100            # the game stops when a player reaches this total
+  goal: lowest             # lowest | highest: which total wins (highest = inverted mode)
+  jokers:                  # joker cards added to the deck: they match any value in a column (or row)
+    count: 0
+    points: 0              # what a joker counts at the end of a round
   # Who starts each round:
   #   highestSum     - highest sum of the revealed cards (ties: random)
   #   previousCloser - player who closed the previous round (round 1: highestSum)
@@ -45,13 +49,91 @@ rules:
   columnClear:
     enabled: true          # 3 identical face-up cards in a column are removed
     atFinalCount: true     # also when the hidden cards are revealed at the end of the round
+                           # (applies to rows too)
+  rowClear:
+    enabled: false         # a row of identical face-up cards is removed too (jokers count as any value)
   closerPenalty:
-    enabled: true          # closer's score multiplied if not strictly the lowest
+    enabled: true          # closer's score multiplied if not strictly the best (lowest, or highest if goal: highest)
     factor: 2
     onlyIfPositive: true
+    rounding: down         # down | up: rounding of the result when factor is not a whole number
   guards:                  # safety limits, never reached in normal play
     maxRounds: 60
     maxTurnsPerRound: 400
+
+# ------------------------------------------------------------------ game modes
+# The mode is chosen when a solo game or an online room is created. Each mode's "rules" gives
+# only the values that differ from the "rules" section above (merged key by key).
+# In config.yml, a mode is changed by its id, e.g.
+#   modes:
+#     list:
+#       - id: rapide
+#         rules:
+#           endScore: 60
+#       - id: mini
+#         enabled: false   # no longer offered
+# Keys of a mode:
+#   id           identifier (saved with the games: do not change it)
+#   label        name shown in the menus
+#   description  one line under the name
+#   enabled      false: not offered (a saved game of this mode can no longer be resumed)
+#   solo         true: offered against the AI
+#   soloLevels   AI level ids offered in this mode ([] = every level shown in the menu)
+#   stats        true: games of this mode count in the statistics and achievements
+#   rules        rule values of this mode
+modes:
+  default: classique
+  list:
+    - id: classique
+      label: Classique
+      description: Les règles du jeu de base
+      enabled: true
+      solo: true
+      soloLevels: []
+      stats: true
+      rules: {}
+    - id: rapide
+      label: Partie rapide
+      description: Fin de la partie à 50 points
+      enabled: true
+      solo: true
+      soloLevels: []
+      stats: false
+      rules:
+        endScore: 50
+    - id: mini
+      label: Mini grille
+      description: 3 colonnes au lieu de 4
+      enabled: true
+      solo: true
+      soloLevels: []
+      stats: false
+      rules:
+        columns: 3
+    - id: jokers
+      label: Jokers
+      description: "7 jokers dans la pioche : 0 point, ils complètent une colonne"
+      enabled: true
+      solo: true
+      soloLevels: []
+      stats: false
+      rules:
+        jokers:
+          count: 7
+          points: 0
+    - id: inverse
+      label: Inversé
+      description: Le plus haut total gagne, fin à 1000 points
+      enabled: true
+      solo: true
+      soloLevels: []
+      stats: false
+      rules:
+        goal: highest
+        endScore: 1000     # with 100, 9 games out of 10 end after the first round (high cards are kept)
+        closerPenalty:
+          factor: 0.5      # the closer's score is halved if another player has a higher or equal score
+          rounding: down
 
 # ------------------------------------------------------------------ heuristic strategies
 # Parameters of the heuristic bots (see src/ai/heuristic.js).
@@ -249,6 +331,8 @@ ui:
     - { max: 4, cls: low }
     - { max: 8, cls: mid }
     - { max: 12, cls: high }
+  # Joker card (modes with jokers): text shown on the card and CSS class (card-<cls>)
+  joker: { text: "★", cls: joker }
 
 # ------------------------------------------------------------------ player customization
 # Each player picks an avatar, a colour and a card back (screen "Personnaliser").

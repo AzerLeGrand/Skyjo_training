@@ -14,7 +14,7 @@
  */
 import { h, mount } from '../dom.js';
 import { t } from '../i18n/fr.js';
-import { cardEl, boardEl, colorClass } from '../render.js';
+import { cardEl, boardEl, colorClass, cardText, penaltyWords } from '../render.js';
 import { counterData, reviewLines } from '../aids.js';
 import { createAnimator, slotKey } from '../animations.js';
 import { nameTag, colorOf, applyBack } from '../profile.js';
@@ -101,6 +101,9 @@ export function createGameView(root, cfg, controller, nav) {
     return list.length <= 1 ? (list[0] || '') : `${list.slice(0, -1).join(', ')} ${t('and')} ${list[list.length - 1]}`;
   }
 
+  /** Text of a card value (a joker is shown as ui.joker.text). */
+  const cv = (v) => cardText(cfg, v);
+
   function describeAction(a, view) {
     if (!a) return '';
     // More than 2 players: the other players are named ("_name" texts)
@@ -108,13 +111,13 @@ export function createGameView(root, cfg, controller, nav) {
     const name = seatName(view, a.player);
     const board = view.boards[a.player];
     switch (a.type) {
-      case 'reveal': return t('actReveal' + sfx, { v: board[a.pos].v, name });
-      case 'takeDiscard': return t('actTakeDiscard' + sfx, { card: a.card, replaced: a.replaced, name });
-      case 'draw': return t('actDraw' + sfx, { card: a.card, name });
-      case 'swapDrawn': return t('actSwapDrawn' + sfx, { card: a.card, replaced: a.replaced, name });
+      case 'reveal': return t('actReveal' + sfx, { v: cv(board[a.pos].v), name });
+      case 'takeDiscard': return t('actTakeDiscard' + sfx, { card: cv(a.card), replaced: cv(a.replaced), name });
+      case 'draw': return t('actDraw' + sfx, { card: cv(a.card), name });
+      case 'swapDrawn': return t('actSwapDrawn' + sfx, { card: cv(a.card), replaced: cv(a.replaced), name });
       case 'discardDrawn': return a.pos === null
-        ? t('actDiscardOnly' + sfx, { card: a.card, name })
-        : t('actDiscardDrawn' + sfx, { card: a.card, v: board[a.pos].v, name });
+        ? t('actDiscardOnly' + sfx, { card: cv(a.card), name })
+        : t('actDiscardDrawn' + sfx, { card: cv(a.card), v: cv(board[a.pos].v), name });
       case 'stalled': return t('actStalled');
       default: return '';
     }
@@ -131,8 +134,8 @@ export function createGameView(root, cfg, controller, nav) {
       return isMulti(view) && view.current !== me ? t('playerTurn', { name: seatName(view, view.current) }) : t('opponentTurn');
     }
     const top = view.discard[view.discard.length - 1];
-    if (view.step === 'choose') return selection === 'discard' ? t('discardSelected', { v: top }) : t('chooseYou');
-    if (view.step === 'drawn') return selection === 'discardDrawn' ? t('revealAfterDiscard') : t('drawnYou', { v: view.drawn });
+    if (view.step === 'choose') return selection === 'discard' ? t('discardSelected', { v: cv(top) }) : t('chooseYou');
+    if (view.step === 'drawn') return selection === 'discardDrawn' ? t('revealAfterDiscard') : t('drawnYou', { v: cv(view.drawn) });
     return '';
   }
 
@@ -381,7 +384,7 @@ export function createGameView(root, cfg, controller, nav) {
     const close = () => { showCounter = false; render(); };
     return h('div.sheet', { role: 'dialog', on: { click: close } },
       h('div.sheet-panel', h('p.counter-title', t('counterTitle')), h('div.counter',
-        data.map(d => h('div.chip.' + colorClass(cfg, d.v), h('b', d.v), `${d.left}/${d.total}`))),
+        data.map(d => h('div.chip.' + colorClass(cfg, d.v), h('b', cv(d.v)), `${d.left}/${d.total}`))),
       h('p.counter-title', t('tapToClose'))));
   }
 
@@ -399,16 +402,18 @@ export function createGameView(root, cfg, controller, nav) {
   }
 
   /**
-   * Score table of a round with more than 2 players: one row per player, lowest total first.
+   * Score table of a round with more than 2 players: one row per player, best total first
+   * (lowest, or highest when the game's rules say the highest total wins).
    * A doubled round score is marked.
    */
   function multiScoreRows(view, last) {
-    const seats = view.boards.map((_, p) => p).sort((a, b) => last.totals[a] - last.totals[b] || a - b);
+    const sign = view.rules.goal === 'highest' ? -1 : 1;
+    const seats = view.boards.map((_, p) => p).sort((a, b) => sign * (last.totals[a] - last.totals[b]) || a - b);
     return [
       h('tr', h('th', ''), h('th', t('scoreRound')), h('th', t('total'))),
       ...seats.map(p => h('tr' + (p === view.you ? '.me-row' : ''),
         h('td', coloredSeat(view, p)),
-        h('td', last.doubled === p ? t('doubledScore', { score: last.scores[p] }) : String(last.scores[p])),
+        h('td', last.doubled === p ? t('doubledScore', { score: last.scores[p], mark: penaltyWords(view.rules).mark }) : String(last.scores[p])),
         h('td', last.totals[p])))
     ];
   }
@@ -437,7 +442,7 @@ export function createGameView(root, cfg, controller, nav) {
     ];
     const notes = [];
     if (last.closer !== null) notes.push(h('p', t('closerNote' + sfx(last.closer), { name: seatName(view, last.closer) })));
-    if (last.doubled !== null) notes.push(h('p.warn', t('doubledNote' + sfx(last.doubled), { name: seatName(view, last.doubled) })));
+    if (last.doubled !== null) notes.push(h('p.warn', t('doubledNote' + sfx(last.doubled), { name: seatName(view, last.doubled), ...penaltyWords(view.rules) })));
     const over = view.phase === 'gameOver';
     let title = t('roundOver', { n: last.round });
     let verdict = null;
@@ -522,6 +527,8 @@ export function createGameView(root, cfg, controller, nav) {
     const prof = profiles() || [null, null];
     mount(root,
       header,
+      // Game mode other than the default one: its name, so nobody forgets the rules changed
+      cfg.gameMode && cfg.gameMode.id !== cfg.modes.default ? h('p.mode-line', h('span.mode-tag', cfg.gameMode.label)) : null,
       online && !controller.connected() ? h('p.banner', t('offlineBanner')) : null,
       online && controller.connected() && !controller.opponentConnected() && !controller.opponentLeft() ? offlineBanner(view) : null,
       // Each board shows its owner's avatar, colour and card back

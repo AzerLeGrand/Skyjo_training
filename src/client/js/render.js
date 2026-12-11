@@ -3,9 +3,30 @@
  */
 import { h } from './dom.js';
 import { t } from './i18n/fr.js';
+import { JOKER } from '/shared/board.js';
 
-/** CSS colour class of a card value, from config ui.cardColors. */
+/** Text of a card value: the number, or ui.joker.text for a joker. */
+export function cardText(cfg, v) {
+  return v === JOKER ? cfg.ui.joker.text : String(v);
+}
+
+const fmtNum = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
+
+/**
+ * Words describing the closer's penalty of a game's rules (classic: "plus petit", "doublés", "×2").
+ * @returns {{ best: string, effect: string, mark: string }}
+ */
+export function penaltyWords(rules) {
+  const f = rules.closerPenalty.factor;
+  const best = t(rules.goal === 'highest' ? 'bestHighest' : 'bestLowest');
+  if (f >= 1) return { best, effect: f === 2 ? t('effectDouble') : t('effectMultiply', { f: fmtNum(f) }), mark: '×' + fmtNum(f) };
+  const d = f > 0 ? 1 / f : 0;
+  return { best, effect: d === 2 ? t('effectHalve') : t('effectDivide', { f: fmtNum(d) }), mark: '÷' + fmtNum(d) };
+}
+
+/** CSS colour class of a card value, from config ui.cardColors (ui.joker for a joker). */
 export function colorClass(cfg, v) {
+  if (v === JOKER) return 'card-' + cfg.ui.joker.cls;
   for (const c of cfg.ui.cardColors) if (v <= c.max) return 'card-' + c.cls;
   return 'card-' + cfg.ui.cardColors[cfg.ui.cardColors.length - 1].cls;
 }
@@ -24,7 +45,7 @@ export function cardEl(cfg, slot, opts = {}) {
   if (!slot) { cls += ' card-empty'; label = opts.label || ''; }
   else if (slot.gone) { cls += ' card-gone'; label = t('removedSlot'); }
   else if (!slot.up) { cls += ' card-back'; label = t('hiddenCard'); }
-  else { cls += ' ' + colorClass(cfg, slot.v); content = String(slot.v); label = t('cardValue', { v: slot.v }); }
+  else { cls += ' ' + colorClass(cfg, slot.v); content = cardText(cfg, slot.v); label = t('cardValue', { v: content }); }
   if (opts.selected) cls += ' selected';
   if (opts.highlight) cls += ' highlight';
   if (opts.extra) cls += ' ' + opts.extra;
@@ -45,7 +66,7 @@ export function cardEl(cfg, slot, opts = {}) {
  * @param {object} [opts] - { onTap(pos), isTappable(pos), mine, animKey(pos), isHidden(pos) }
  */
 export function boardEl(cfg, board, opts = {}) {
-  const { rows, columns } = cfg.rules;
+  const { rows, columns } = cfg.rules; // the game's rules (see gameConfig in app.js)
   const grid = h('div.board' + (opts.mine ? '.mine' : '.theirs'));
   grid.style.setProperty('--cols', columns);
   for (let r = 0; r < rows; r++) {

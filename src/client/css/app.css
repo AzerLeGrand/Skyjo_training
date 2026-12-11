@@ -32,6 +32,10 @@ button:disabled { opacity: .45; cursor: default; }
 .scorebar .sound { display: inline-flex; align-items: center; }
 .scorebar .sound[aria-pressed="false"] { color: var(--muted); }
 .scorebar .round { white-space: nowrap; }
+.mode-line { text-align: center; margin: 2px 0 0; }
+.mode-tag { padding: 1px 8px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 12px; }
+.home .mode-desc { margin-top: -4px; }
+.home .level-list { display: flex; flex-direction: column; gap: 12px; }
 .scorebar .tot { color: var(--ink); font-weight: 600; }
 
 /* Boards */
@@ -46,6 +50,7 @@ button:disabled { opacity: .45; cursor: default; }
 .card-low { background: var(--c-low); }
 .card-mid { background: var(--c-mid); color: #2a2200; }
 .card-high { background: var(--c-high); }
+.card-joker { background: linear-gradient(135deg, #ffd43b, #ff7eb6 55%, #b28dff); color: #2a1a3a; }
 /* Card back: chosen by each player (config profile.cardBacks, variables set on the board or pile) */
 .card-back { background: var(--back-bg, repeating-linear-gradient(45deg, #2a2f7a 0 6px, #232766 6px 12px)); border-color: var(--back-border, #5d63b8); }
 .card-gone { background: transparent; border: 2px dashed var(--line); }

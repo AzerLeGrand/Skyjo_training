@@ -14,6 +14,7 @@
 import { deckMean } from '../shared/deck.js';
 import { colSlots, hiddenCount, visibleSum, clearColumns, hiddenSlots } from '../shared/board.js';
 import { shuffle } from '../shared/rng.js';
+import { adaptView } from './adapt.js';
 
 /** Estimated value of a slot: real value if visible, deck mean if hidden. */
 function slotEst(s, ev) { return s.up ? s.v : ev; }
@@ -128,11 +129,35 @@ function wouldClose(board, pos) {
 }
 
 /**
- * Create a heuristic bot.
+ * Create a heuristic bot. It plays every game mode through adaptView() (see adapt.js):
+ * a mode with jokers or where the highest total wins is seen as a classic game.
  * @param {object} st - validated strategy.
  * @param {{ rng: () => number, opponentModel?: object }} opts
  */
 export function createHeuristicBot(st, opts) {
+  const plain = createClassicBot(st, opts);
+  let mirrored = null; // bot for the "highest total wins" modes, created when first needed
+  const botFor = (mirror) => {
+    if (!mirror) return plain;
+    if (!mirrored) {
+      mirrored = createClassicBot({ ...st, colMode: 'never' },
+        { ...opts, opponentModel: { ...(opts.opponentModel || st), colMode: 'never' } });
+    }
+    return mirrored;
+  };
+  return {
+    strategy: st,
+    stats: plain.stats,
+    chooseInitialReveals(view) { return plain.chooseInitialReveals(view); },
+    decide(view) {
+      const a = adaptView(view);
+      return botFor(a.mirror).decide(a.view);
+    }
+  };
+}
+
+/** Heuristic bot for a classic view (lowest total wins, no joker). */
+function createClassicBot(st, opts) {
   if (!st) throw new TypeError('createHeuristicBot: strategy required');
   if (!opts || typeof opts.rng !== 'function') throw new TypeError('createHeuristicBot: rng required');
   const rng = opts.rng;

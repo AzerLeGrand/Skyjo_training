@@ -31,10 +31,15 @@
  * More than 2 players (official rules, Magilano): once a player has revealed all their cards,
  * every other player plays one more turn; the closer's score is doubled if another player
  * has a lower or equal round score. Lowest total wins; equal lowest totals share the win.
+ *
+ * Game modes (see the "modes" section of config.yml) only change the rules object:
+ *   rules.goal "highest"  the highest total wins, the closer is penalized unless strictly highest
+ *   rules.jokers          joker cards (board.js JOKER): they match any value in a line
+ *   rules.rowClear        a complete row is removed too
  */
 import { shuffle } from './rng.js';
-import { buildDeck } from './deck.js';
-import { clearColumns, hiddenCount, hiddenSlots, visibleSum } from './board.js';
+import { buildDeck, jokerCount } from './deck.js';
+import { clearLines, hiddenCount, hiddenSlots, visibleSum, points } from './board.js';
 
 /** Default number of players (solo game, legacy comparison). */
 export const PLAYERS = 2;
@@ -43,7 +48,7 @@ export const MAX_PLAYERS = 8;
 
 /** Total number of cards of a rules' deck. */
 export function deckTotal(rules) {
-  return Object.values(rules.distribution).reduce((a, b) => a + b, 0);
+  return Object.values(rules.distribution).reduce((a, b) => a + b, 0) + jokerCount(rules);
 }
 
 /** Most players the deck can serve: one board each, the first discard card and one card to draw. */
@@ -97,6 +102,7 @@ export function createGame(rules, rng, players = PLAYERS) {
     starter: null,
     revealsDone: zeros(players),
     roundColumns: zeros(players), // columns removed during play this round
+    roundRows: zeros(players),    // rows removed during play this round (rules.rowClear)
     reshuffles: 0,        // reshuffles this round
     stalled: false,       // round ended because no card could be drawn
     guardHit: false,      // round ended by the maxTurnsPerRound guard
@@ -123,6 +129,7 @@ function dealRound(game) {
   const players = playerCount(game);
   game.revealsDone = zeros(players);
   game.roundColumns = zeros(players);
+  game.roundRows = zeros(players);
   game.reshuffles = 0;
   game.stalled = false;
   game.guardHit = false;
@@ -148,7 +155,7 @@ export function startNextRound(game) {
 
 /** Highest sum of the revealed cards; ties drawn at random (same draw as legacy/engine.js for 2 players). */
 function highestSumStarter(game) {
-  const sums = game.boards.map(visibleSum);
+  const sums = game.boards.map(b => visibleSum(b, game.rules));
   const best = Math.max(...sums);
   const tied = [];
   sums.forEach((s, p) => { if (s === best) tied.push(p); });
@@ -213,16 +220,23 @@ function checkTurn(game, p, step) {
 
 // ------------------------------------------------------------------ actions
 
+/** Remove the complete lines of player p's board and count them for the round. */
+function clearBoard(game, p) {
+  const r = clearLines(game.rules, game.boards[p], game.discard);
+  game.roundColumns[p] += r.columns;
+  if (game.roundRows) game.roundRows[p] += r.rows; // games saved before rows existed have none
+}
+
 function swapCard(game, p, card, pos) {
   const board = game.boards[p];
   game.discard.push(board[pos].v); // replaced card goes face up on the discard pile first
   board[pos] = { v: card, up: true, gone: false };
-  game.roundColumns[p] += clearColumns(game.rules, board, game.discard);
+  clearBoard(game, p);
 }
 
 function revealCard(game, p, pos) {
   game.boards[p][pos].up = true;
-  game.roundColumns[p] += clearColumns(game.rules, game.boards[p], game.discard);
+  clearBoard(game, p);
 }
 
 /**
@@ -338,8 +352,8 @@ function endTurn(game, p) {
 /** Reveal every card, apply the final column check, return the board total. */
 function finalBoardScore(game, board) {
   for (const s of board) if (!s.gone) s.up = true;
-  if (game.rules.columnClear.atFinalCount) clearColumns(game.rules, board, game.discard);
-  return board.reduce((t, s) => t + (s.gone ? 0 : s.v), 0);
+  if (game.rules.columnClear.atFinalCount) clearLines(game.rules, board, game.discard);
+  return board.reduce((t, s) => t + (s.gone ? 0 : points(s.v, game.rules)), 0);
 }
 
 function endRound(game) {
@@ -348,12 +362,15 @@ function endRound(game) {
   const scores = raw.slice();
   let doubled = null;
   const cp = rules.closerPenalty;
+  const highest = rules.goal === 'highest';
   if (game.closer !== null && cp.enabled) {
     const c = game.closer;
-    // Doubled if another player has a lower or equal round score
-    const strictlyLowest = raw.every((r, p) => p === c || raw[c] < r);
-    if (!strictlyLowest && (!cp.onlyIfPositive || raw[c] > 0)) {
-      scores[c] *= cp.factor;
+    // Penalty if another player has a better or equal round score
+    // (better = lower, or higher when rules.goal is "highest")
+    const strictlyBest = raw.every((r, p) => p === c || (highest ? raw[c] > r : raw[c] < r));
+    if (!strictlyBest && (!cp.onlyIfPositive || raw[c] > 0)) {
+      const v = raw[c] * cp.factor;
+      scores[c] = cp.rounding === 'up' ? Math.ceil(v) : Math.floor(v);
       doubled = c;
     }
   }
@@ -367,6 +384,7 @@ function endRound(game) {
     doubled,
     starter: game.starter,
     columns: game.roundColumns.slice(),
+    rows: game.roundRows ? game.roundRows.slice() : zeros(playerCount(game)),
     reshuffles: game.reshuffles,
     turns: game.turnsPlayed,
     stalled: game.stalled,
@@ -379,7 +397,7 @@ function endRound(game) {
   const reached = game.totals.some(t => t >= rules.endScore);
   if (reached || game.round >= rules.guards.maxRounds) {
     game.phase = 'gameOver';
-    const best = Math.min(...game.totals);
+    const best = highest ? Math.max(...game.totals) : Math.min(...game.totals);
     game.winners = [];
     game.totals.forEach((t, p) => { if (t === best) game.winners.push(p); });
     game.winner = game.winners.length === 1 ? game.winners[0] : -1;

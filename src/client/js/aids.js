@@ -3,26 +3,30 @@
  */
 import { unseenPool, canonicalAction } from '/ai/montecarlo.js';
 import { deckCounts } from '/shared/deck.js';
+import { JOKER } from '/shared/board.js';
 import { t } from './i18n/fr.js';
 
 const num = (x, d = 1) => x.toFixed(d).replace('.', ',');
+
+/** Text of a card value in a sentence (a joker is called "joker"). */
+const cv = (v) => (v === JOKER ? t('jokerName') : v);
 
 /** Plain-language description of a slot of the player's board. */
 function slotText(view, pos) {
   const s = view.boards[view.you][pos];
   const col = Math.floor(pos / view.rules.rows) + 1;
-  return s.up ? t('slotVisible', { v: s.v, col }) : t('slotHidden', { col });
+  return s.up ? t('slotVisible', { v: cv(s.v), col }) : t('slotHidden', { col });
 }
 
 /** Describe an action as advice ("prendre le 3 de la défausse..."). */
 export function adviceText(view, a) {
   const top = view.discard[view.discard.length - 1];
   switch (a.type) {
-    case 'takeDiscard': return t('advTakeDiscard', { card: top, slot: slotText(view, a.pos) });
+    case 'takeDiscard': return t('advTakeDiscard', { card: cv(top), slot: slotText(view, a.pos) });
     case 'draw': return t('advDraw');
-    case 'swapDrawn': return t('advSwapDrawn', { card: view.drawn, slot: slotText(view, a.pos) });
-    case 'discardDrawn': return a.pos === null ? t('advDiscardOnly', { card: view.drawn })
-      : t('advDiscardDrawn', { card: view.drawn, slot: slotText(view, a.pos) });
+    case 'swapDrawn': return t('advSwapDrawn', { card: cv(view.drawn), slot: slotText(view, a.pos) });
+    case 'discardDrawn': return a.pos === null ? t('advDiscardOnly', { card: cv(view.drawn) })
+      : t('advDiscardDrawn', { card: cv(view.drawn), slot: slotText(view, a.pos) });
     default: return '';
   }
 }
@@ -106,6 +110,7 @@ export function counterData(view) {
   const total = deckCounts(view.rules);
   const unseen = {};
   for (const v of unseenPool(view)) unseen[v] = (unseen[v] || 0) + 1;
-  return Object.keys(total).map(Number).sort((a, b) => a - b)
-    .map(v => ({ v, total: total[v], left: unseen[v] || 0 }));
+  const values = Object.keys(total).filter(k => k !== JOKER).map(Number).sort((a, b) => a - b);
+  if (total[JOKER]) values.push(JOKER); // jokers last
+  return values.map(v => ({ v, total: total[v], left: unseen[v] || 0 }));
 }
