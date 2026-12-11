@@ -126,8 +126,8 @@ test('the AI sees jokers as plain cards and mirrors values when the highest tota
   assert.equal(m.view.rules.distribution[12], 5); // the five -2 cards
 });
 
-test('every AI level plays a whole round in every mode', () => {
-  for (const mode of cfg.modes.list) {
+test('every AI level plays a whole round in every mode offered in solo', () => {
+  for (const mode of cfg.modes.list.filter(m => m.solo)) {
     for (const lv of cfg.ai.levels) {
       const rng = makeRng(11);
       const ai = createAiPlayer(cfg, lv.id, rng, { minWorlds: 2, maxWorlds: 2 });

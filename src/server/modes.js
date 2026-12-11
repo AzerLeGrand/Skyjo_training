@@ -48,6 +48,7 @@ export function validateModes(m, rulesData, levels, path = 'modes') {
     }
     if (!x.enabled) return; // a disabled mode is still checked above, but not offered
     const rules = validateRules(mergeConfig(rulesData, x.rules || {}), `${p}.rules`);
+    if (x.solo && rules.powers.enabled) throw new ConfigError(`Invalid config "${p}.solo": the AI cannot play the power cards, expected false`);
     list.push(Object.freeze({
       id: x.id,
       label: x.label,

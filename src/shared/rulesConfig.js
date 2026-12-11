@@ -8,6 +8,8 @@ export const FIRST_PLAYER_MODES = ['highestSum', 'previousCloser', 'alternate'];
 export const EMPTY_DRAW_PILE_MODES = ['reshuffleKeepTop', 'endRound'];
 export const GOALS = ['lowest', 'highest'];
 export const ROUNDINGS = ['down', 'up'];
+/** Power cards of the Action mode (effects defined by this app, see rules.js). */
+export const POWERS = ['peek', 'swap', 'double'];
 
 /** Error raised when a configuration value is missing or invalid. */
 export class ConfigError extends Error {
@@ -64,6 +66,18 @@ export function validateRules(r, path = 'rules') {
   req(cc && isBool(cc.enabled) && isBool(cc.atFinalCount), `${path}.columnClear`,
     '{ enabled: boolean, atFinalCount: boolean }');
 
+  const pw = r.powers;
+  req(pw && isBool(pw.enabled) && isInt(pw.visible, 1) && isInt(pw.heldPoints, 0) && isBool(pw.jokerGrants)
+    && pw.cards && typeof pw.cards === 'object', `${path}.powers`,
+    '{ enabled: boolean, visible: integer >= 1, heldPoints: integer >= 0, jokerGrants: boolean, cards: { power: copies } }');
+  const cards = {};
+  for (const [k, n] of Object.entries(pw.cards)) {
+    req(POWERS.includes(k), `${path}.powers.cards.${k}`, `one of ${POWERS.join(', ')}`);
+    req(isInt(n, 0), `${path}.powers.cards.${k}`, 'a non-negative integer count');
+    cards[k] = n;
+  }
+  req(!pw.enabled || Object.values(cards).some(n => n > 0), `${path}.powers.cards`, 'at least one power card when powers are enabled');
+
   const rc = r.rowClear;
   req(rc && isBool(rc.enabled), `${path}.rowClear`, '{ enabled: boolean }');
 
@@ -88,6 +102,8 @@ export function validateRules(r, path = 'rules') {
     emptyDrawPile: r.emptyDrawPile,
     columnClear: Object.freeze({ enabled: cc.enabled, atFinalCount: cc.atFinalCount }),
     rowClear: Object.freeze({ enabled: rc.enabled }),
+    powers: Object.freeze({ enabled: pw.enabled, visible: pw.visible, heldPoints: pw.heldPoints,
+      jokerGrants: pw.jokerGrants, cards: Object.freeze(cards) }),
     closerPenalty: Object.freeze({ enabled: cp.enabled, factor: cp.factor, onlyIfPositive: cp.onlyIfPositive,
       rounding: cp.rounding }),
     guards: Object.freeze({ maxRounds: g.maxRounds, maxTurnsPerRound: g.maxTurnsPerRound })

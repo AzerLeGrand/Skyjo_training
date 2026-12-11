@@ -44,6 +44,10 @@ export function cardEl(cfg, slot, opts = {}) {
   let label;
   if (!slot) { cls += ' card-empty'; label = opts.label || ''; }
   else if (slot.gone) { cls += ' card-gone'; label = t('removedSlot'); }
+  else if (!slot.up && slot.peek) {
+    // Action mode: a hidden card of mine seen with "peek": the back, with its value in small
+    cls += ' card-back card-peek'; content = cardText(cfg, slot.v); label = t('peekedCard', { v: content });
+  }
   else if (!slot.up) { cls += ' card-back'; label = t('hiddenCard'); }
   else { cls += ' ' + colorClass(cfg, slot.v); content = cardText(cfg, slot.v); label = t('cardValue', { v: content }); }
   if (opts.selected) cls += ' selected';
@@ -57,6 +61,31 @@ export function cardEl(cfg, slot, opts = {}) {
     'data-anim': opts.animKey,
     on: opts.onTap ? { click: opts.onTap } : undefined
   }, content);
+}
+
+// ------------------------------------------------------------------ power cards (Action mode)
+
+/** Name of a power card. */
+export const powerName = (id) => t('powerName_' + id);
+
+/** "la ligne 2" / "la colonne 3" for a "peek" action (numbers from 1). */
+export const lineText = (a) => t(a.line === 'row' ? 'lineRow' : 'lineCol', { n: a.n + 1 });
+
+/**
+ * A power card (small, its name written on it).
+ * @param {string|null} id - null for the power pile (face down).
+ * @param {object} [opts] - { onTap, selected, highlight, label }
+ */
+export function powerEl(id, opts = {}) {
+  let cls = 'power-card' + (id ? ' power-' + id : ' power-back');
+  if (opts.selected) cls += ' selected';
+  if (opts.highlight) cls += ' highlight';
+  const tag = opts.onTap ? 'button' : 'div';
+  return h(tag + '.' + cls.split(' ').join('.'), {
+    type: opts.onTap ? 'button' : undefined,
+    title: id ? t('powerDesc_' + id) : undefined,
+    on: opts.onTap ? { click: opts.onTap } : undefined
+  }, opts.label || (id ? powerName(id) : ''));
 }
 
 /**

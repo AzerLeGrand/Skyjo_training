@@ -78,3 +78,9 @@ body.tv { overflow: hidden; }
 /* Reactions: larger than on a phone */
 .tv .react-bubble { font-size: max(20px, 3.4vh); padding: .5em 1em; }
 .tv .react-bubble.emoji { font-size: max(64px, 12vh); padding: 0; }
+/* Action mode: power cards next to the piles */
+.tv-powers { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.tv-powers small { font-size: max(13px, 1.7vh); color: var(--muted); }
+.tv-power-row { display: flex; gap: 6px; }
+.tv-power-row .power-card { font-size: max(13px, 1.6vh); min-width: calc(var(--cw) * 1.1); min-height: calc(var(--cw) * 0.6); }
+.tv-player .held-line { font-size: max(13px, 1.6vh); }

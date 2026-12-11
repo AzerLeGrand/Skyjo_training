@@ -19,7 +19,21 @@ Skyjo classique, pensé pour le téléphone :
 - **modes de jeu**, choisis à la création d'une partie solo, d'un salon ou depuis la TV (section `modes` de la config) :
   Classique, Partie rapide (fin à 50 points), Mini grille (3 colonnes), Jokers (7 jokers à 0 point qui complètent
   une colonne), Inversé (le plus haut total gagne, fin à 1000 points, score du fermeur divisé par 2 s'il n'a pas le
-  plus haut score). Seules les parties en Classique comptent dans les statistiques et les succès (`stats`).
+  plus haut score), Action (en ligne seulement : cartes pouvoir, 5 Étoiles, lignes de 4 retirées, voir plus bas).
+  Seules les parties en Classique comptent dans les statistiques et les succès (`stats`).
+
+### Mode Action
+
+Inspiré de Skyjo Action. Ce qui est repris de la règle publiée (source : regles2jeux.fr) : 4 cartes pouvoir visibles,
+prendre une carte pouvoir ou en jouer une occupe le tour, une carte pouvoir gardée vaut 10 points en fin de manche,
+révéler une Étoile (joker à 0 point) donne une carte pouvoir, les lignes de 4 cartes identiques sont retirées.
+La liste officielle des effets n'est pas reprise : les effets sont ceux de l'appli (`rules.powers`) :
+- **Coup d'œil** : regarder en secret une ligne ou une colonne de sa grille ;
+- **Échange** : échanger une de ses cartes avec une carte d'un autre joueur, chaque carte garde sa face ;
+- **Double tour** : jouer deux tours normaux juste après.
+
+On peut aussi défausser une carte pouvoir sans effet (c'est son tour). L'IA ne connaît pas les pouvoirs : le mode
+n'est pas proposé en solo.
 
 Interface en français, code et commentaires en anglais. Valeurs par défaut dans `config.default.yml` (versionné) ; réglages perso, facultatifs, dans `config.yml` (seulement les valeurs qui changent).
 
@@ -59,6 +73,10 @@ Mesure du 10/12/2026 (`scripts/bench.js`, 200 parties par niveau contre la strat
 | Moyen (stratégie recommandée) | 48,0 % | 41,1 % à 54,9 % |
 | Difficile (Monte-Carlo, 100 mondes) | 89,0 % | 84,7 % à 93,3 % |
 | Expert (Monte-Carlo, 400 mondes) | 96,5 % | 94,0 % à 99,0 % |
+
+Dans les autres modes (11/12/2026, `--mode`, contre la même stratégie recommandée, qui joue elle aussi le mode) :
+Difficile gagne 91 % des parties en Jokers et 100 % en Inversé (100 parties chacun). En Inversé, l'IA heuristique
+(Facile, Moyen) joue en « miroir » (`src/ai/adapt.js`) : c'est une approximation, plus faible qu'en Classique.
 
 Cette mesure utilise le nombre maximal de mondes, sans limite de temps. Sur un téléphone lent, la limite
 `thinkMs` peut arrêter l'IA avant ce nombre : elle est alors un peu moins forte.
