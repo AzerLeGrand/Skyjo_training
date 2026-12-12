@@ -108,12 +108,17 @@ Ces mesures utilisent le nombre maximal de mondes, sans limite de temps. Sur un 
 `thinkMs` peut arrêter l'IA avant ce nombre : elle est alors un peu moins forte.
 Le conseil et la revue de fin de manche utilisent le niveau `expert` (réglable dans `ai.advice` et `ai.review`).
 
-### IA par réseau de neurones (en préparation)
+### IA par réseau de neurones : Pito le robot (en entraînement)
 
-Un niveau de type `neural` joue avec un réseau de neurones entraîné en jouant contre lui-même (méthode inspirée de
-TD-Gammon). Pour chaque coup possible, l'IA calcule ses chances de gagner la partie une fois son tour fini : quand
-le coup dépend du hasard (carte piochée, carte cachée retournée), elle fait la moyenne sur toutes les valeurs
+Le niveau `pito` (type `neural`) joue avec un réseau de neurones entraîné en jouant contre lui-même (méthode inspirée
+de TD-Gammon). Pour chaque coup possible, l'IA estime les points de la manche une fois son tour fini : quand le
+coup dépend du hasard (carte piochée, carte cachée retournée), elle fait la moyenne sur toutes les valeurs
 possibles, pondérées par le nombre de cartes de chaque valeur pas encore vues ; le réseau évalue la position
-atteinte, et une fin de manche est comptée exactement. Elle ne lit que ce que son joueur voit. Règles classiques
-seulement (2 joueurs, sans joker, le plus petit total gagne). Réglages : `ai.neural`. Le premier modèle et le niveau
-« Pito le robot » arriveront après l'entraînement (`training/`).
+atteinte, et une fin de manche est comptée exactement. Elle ne lit que ce que son joueur voit. Réglages :
+`ai.neural` (objectif `roundDiff` par défaut ; `win` et `mixed` font aussi intervenir les chances de gagner la
+partie, moins bien apprises pour l'instant).
+
+Le modèle est chargé par le navigateur depuis `models/` (environ 1 Mo). Pito n'est proposé que dans les modes dont
+les règles correspondent à son modèle (Classique et Partie rapide pour `pito-v0`). Il reste caché (`menu: false`)
+tant qu'il ne bat pas l'Expert. `pito-v0` est un modèle provisoire entraîné 30 minutes dans un conteneur, sans
+carte graphique ; l'entraînement complet se fait avec `training/` (voir `training/README.md`).

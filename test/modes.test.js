@@ -11,6 +11,7 @@ import { createGame, applyAction, deckTotal, getView } from '../src/shared/rules
 import { clearLines, JOKER } from '../src/shared/board.js';
 import { adaptView } from '../src/ai/adapt.js';
 import { createAiPlayer } from '../src/ai/levels.js';
+import { loadLevelModels, neuralLevelModes } from '../src/ai/neural/nodeModels.js';
 
 const cfg = loadConfig(null);
 const up = (v) => ({ v, up: true, gone: false });
@@ -127,14 +128,29 @@ test('the AI sees jokers as plain cards and mirrors values when the highest tota
 });
 
 test('every AI level plays a whole round in every mode offered in solo', () => {
+  loadLevelModels(cfg);
+  const neural = neuralLevelModes(cfg); // neural levels: only the modes their model fits
   for (const mode of cfg.modes.list.filter(m => m.solo)) {
     for (const lv of cfg.ai.levels) {
+      if (neural[lv.id] && !neural[lv.id].modes.includes(mode.id)) continue;
       const rng = makeRng(11);
       const ai = createAiPlayer(cfg, lv.id, rng, { minWorlds: 2, maxWorlds: 2 });
       const g = createGame(mode.rules, rng);
       for (let p = 0; p < 2; p++) for (const pos of ai.chooseInitialReveals(getView(g, p))) applyAction(g, p, { type: 'reveal', pos });
       while (g.phase === 'turn') applyAction(g, g.current, ai.decide(getView(g, g.current)));
       assert.ok(g.history.length === 1, `${mode.id} / ${lv.id}`);
+    }
+  }
+});
+
+test('neural levels are offered only in the modes their model fits', () => {
+  const neural = neuralLevelModes(cfg);
+  for (const lv of cfg.ai.levels.filter(l => l.type === 'neural')) {
+    const modes = neural[lv.id].modes;
+    assert.ok(!neural[lv.id].error, neural[lv.id].error);
+    assert.ok(modes.includes('classique'), `${lv.id}: classique`);
+    for (const id of ['mini', 'jokers', 'inverse']) {
+      if (cfg.modes.list.some(m => m.id === id && m.solo)) assert.ok(!modes.includes(id), `${lv.id}: ${id}`);
     }
   }
 });

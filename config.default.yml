@@ -322,6 +322,14 @@ ai:
       pruneZ: 2.5
       pruneBatch: 25
       pruneTolerance: 0.2
+    # Neural network trained by playing against itself (training/README.md). Hidden until it
+    # beats the Expert (58 % or more over 160 games). Only offered in the game modes its model
+    # was trained for (classic rules, any end score).
+    - id: pito
+      menu: false
+      label: Pito le robot
+      type: neural
+      model: pito-v0
     # Reference for the benchmark: the Expert level before the stronger levels (hidden)
     - id: ancien-expert
       menu: false

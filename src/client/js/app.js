@@ -62,9 +62,12 @@ function findMode(id) {
  */
 const gameConfig = (mode) => ({ ...cfg, rules: mode.rules, gameMode: mode });
 
-/** AI levels offered in a mode (soloLevels, or every level of the menu). */
+/**
+ * AI levels offered in a mode (soloLevels, or every level of the menu). A neural level lists
+ * the modes its model can play (l.modes, set by the server).
+ */
 function soloLevelsOf(mode) {
-  const menu = cfg.ai.levels.filter(l => l.menu);
+  const menu = cfg.ai.levels.filter(l => l.menu && (!l.modes || l.modes.includes(mode.id)));
   return mode.soloLevels.length ? menu.filter(l => mode.soloLevels.includes(l.id)) : menu;
 }
 
