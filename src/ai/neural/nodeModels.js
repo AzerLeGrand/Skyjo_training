@@ -5,7 +5,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseModel } from './net.js';
+import { parseModel, checkEncoder } from './net.js';
+import { encoderSpec } from './encode.js';
 import { registerModel, hasModel, getModel, MODEL_ID } from './models.js';
 
 /** Versioned models folder. */
@@ -45,4 +46,35 @@ export function writeModel(file, meta, buffer) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file + '.json', JSON.stringify(meta, null, 2) + '\n');
   writeFileSync(file + '.bin', Buffer.from(buffer));
+}
+
+/**
+ * Game modes each neural level can play: solo modes (enabled ones: the validated list holds no
+ * other) whose rules match its model (classic-like
+ * rules with the grid and card values it was trained for). A level whose model cannot be read
+ * plays none (error given).
+ * @returns {Object<string, { modes: string[], error?: string }>} by level id.
+ */
+export function neuralLevelModes(cfg, dir = MODELS_DIR) {
+  const out = {};
+  for (const lv of cfg.ai.levels) {
+    if (lv.type !== 'neural') continue;
+    let model;
+    try {
+      model = readModel(lv.model, dir);
+    } catch (err) {
+      out[lv.id] = { modes: [], error: err.message };
+      continue;
+    }
+    const fits = (rules) => {
+      try {
+        checkEncoder(model, encoderSpec(rules)); // throws for unsupported or different rules
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    out[lv.id] = { modes: cfg.modes.list.filter(m => m.solo && fits(m.rules)).map(m => m.id) };
+  }
+  return out;
 }

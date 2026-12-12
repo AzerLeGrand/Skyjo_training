@@ -1,0 +1,110 @@
+{
+  "format": "skyjo-net",
+  "version": 1,
+  "encoder": {
+    "version": 2,
+    "columns": 4,
+    "rows": 3,
+    "values": [
+      -2,
+      -1,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "groups": [
+      {
+        "name": "mineCols",
+        "count": 4,
+        "size": 969,
+        "shared": true
+      },
+      {
+        "name": "oppCols",
+        "count": 4,
+        "size": 969,
+        "shared": true
+      },
+      {
+        "name": "top",
+        "count": 1,
+        "size": 16,
+        "shared": false
+      },
+      {
+        "name": "closer",
+        "count": 1,
+        "size": 3,
+        "shared": false
+      },
+      {
+        "name": "phase",
+        "count": 1,
+        "size": 2,
+        "shared": false
+      }
+    ],
+    "dense": [
+      "unseen:-2",
+      "unseen:-1",
+      "unseen:0",
+      "unseen:1",
+      "unseen:2",
+      "unseen:3",
+      "unseen:4",
+      "unseen:5",
+      "unseen:6",
+      "unseen:7",
+      "unseen:8",
+      "unseen:9",
+      "unseen:10",
+      "unseen:11",
+      "unseen:12",
+      "deck",
+      "hiddenMine",
+      "hiddenOpp",
+      "visibleMine",
+      "visibleOpp",
+      "expectedMine",
+      "expectedOpp",
+      "totalMine",
+      "totalOpp"
+    ],
+    "features": 11,
+    "inputSize": 1983
+  },
+  "layers": [
+    1983,
+    128,
+    32,
+    2
+  ],
+  "heads": [
+    "win",
+    "roundDiff"
+  ],
+  "roundDiffScale": 20,
+  "createdAt": "2026-12-12T00:46:26+00:00",
+  "name": "pito-v0",
+  "cycle": 7,
+  "training": {
+    "network": {
+      "hidden": [
+        128,
+        32
+      ]
+    },
+    "lambda": 0.7
+  },
+  "notes": "Provisional model: warm-up (60 000 comptage games) then 8 self-play cycles of 400 games, trained on CPU in a container. 87 % against Facile (200 duplicate games)."
+}

@@ -5,6 +5,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { publicConfig } from './config.js';
 import { log } from './logger.js';
+import { neuralLevelModes } from '../ai/neural/nodeModels.js';
 
 const dir = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 
@@ -21,6 +22,10 @@ export function createApp(cfg, deps = {}) {
   app.use(express.json({ limit: cfg.server.maxBodyBytes }));
 
   const pub = { ...publicConfig(cfg), push: { publicKey: deps.pushPublicKey || null } };
+  // Neural levels: only offered in the game modes their model was trained for
+  const neural = neuralLevelModes(cfg);
+  for (const [id, r] of Object.entries(neural)) if (r.error) log.error(`AI level ${id}: ${r.error}`);
+  pub.ai = { ...pub.ai, levels: pub.ai.levels.map(l => (neural[l.id] ? { ...l, modes: neural[l.id].modes } : l)) };
   app.get('/api/config', (req, res) => res.json(pub));
   app.get('/health', (req, res) => res.json({ ok: true }));
 
