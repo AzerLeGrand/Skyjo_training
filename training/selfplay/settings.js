@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { readYaml, ConfigError } from '../../src/server/config.js';
 import { mergeConfig } from '../../src/server/configMerge.js';
+import { OBJECTIVES } from '../../src/ai/neural/search.js';
 
 export const TRAINING_DEFAULTS = fileURLToPath(new URL('../config.default.yml', import.meta.url));
 export const TRAINING_PERSONAL = fileURLToPath(new URL('../config.yml', import.meta.url));
@@ -31,6 +32,19 @@ export function loadTrainingSettings(file = process.env.SKYJO_TRAINING_CONFIG ? 
   const se = sp.search;
   if (!se || !posInt(se.roundEndSamples)) throw bad('selfplay.search.roundEndSamples', 'an integer >= 1');
   if (!(Number.isInteger(se.roundEndExact) && se.roundEndExact >= 0)) throw bad('selfplay.search.roundEndExact', 'an integer >= 0');
+  if (!OBJECTIVES.includes(se.objective)) throw bad('selfplay.search.objective', OBJECTIVES.join(' | '));
+  if (!(typeof se.winWeight === 'number' && se.winWeight >= 0)) throw bad('selfplay.search.winWeight', 'a number >= 0');
   if (!sp.warmup || typeof sp.warmup.strategy !== 'string') throw bad('selfplay.warmup.strategy', 'a strategy name of config.yml');
+  if (!(Number.isInteger(sp.warmup.games) && sp.warmup.games >= 0)) throw bad('selfplay.warmup.games', 'an integer >= 0');
+  if (!(typeof sp.warmup.keep === 'number' && sp.warmup.keep > 0 && sp.warmup.keep <= 1)) throw bad('selfplay.warmup.keep', 'a number in ]0, 1]');
+  if (!(typeof sp.warmup.epsilon === 'number' && sp.warmup.epsilon >= 0 && sp.warmup.epsilon <= 1)) throw bad('selfplay.warmup.epsilon', 'a number in [0, 1]');
+  const ev = s.evaluation;
+  if (!ev || !Number.isFinite(ev.seed)) throw bad('evaluation.seed', 'a number');
+  for (const k of ['quick', 'full']) {
+    const e = ev[k];
+    if (!e || typeof e.opponent !== 'string') throw bad(`evaluation.${k}.opponent`, 'an AI level id of config.yml');
+    if (!(Number.isInteger(e.games) && e.games >= 2)) throw bad(`evaluation.${k}.games`, 'an integer >= 2');
+    if (!(Number.isInteger(e.every) && e.every >= 0)) throw bad(`evaluation.${k}.every`, 'an integer >= 0');
+  }
   return s;
 }

@@ -165,7 +165,7 @@ export function fromPreActivation(model, pre) {
 /**
  * Evaluate encoded inputs.
  * @param {object} model - parseModel result.
- * @param {{cats: Uint8Array, dense: Float32Array}} x - encode.js output.
+ * @param {{cats: Uint16Array, dense: Float32Array}} x - encode.js output.
  * @returns {{ win: number, roundDiff: number }} see fromPreActivation.
  */
 export function forward(model, x) {
@@ -189,7 +189,7 @@ export function forwardDense(model, input) {
 /** Full input vector of encoded inputs (for tests and debugging). */
 export function denseInput(model, x) {
   const v = new Float32Array(model.meta.encoder.inputSize);
-  for (let f = 0; f < x.cats.length; f++) v[model.offsets[f] + x.cats[f]] = 1;
+  for (let f = 0; f < x.cats.length; f++) v[model.offsets[f] + x.cats[f]] += 1; // shared groups add up
   for (let d = 0; d < x.dense.length; d++) v[model.denseOffset + d] = x.dense[d];
   return v;
 }

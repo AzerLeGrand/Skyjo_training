@@ -253,6 +253,12 @@ ai:
   # move, averages over the cards it may draw or reveal, and asks the network its chance of
   # winning the game. Classic rules only (2 players, no joker, lowest total wins).
   neural:
+    # What the AI maximizes: roundDiff = round points (opponent's score - mine, estimated by the
+    # network); win = chances of winning the game; mixed = round points + winWeight * (2 * win - 1),
+    # i.e. up to winWeight points for the game. roundDiff plays best for now: the chances of
+    # winning the game are harder to learn precisely.
+    objective: roundDiff
+    winWeight: 20
     # When a move ends the round, the face-down cards left are scored over every combination of
     # values if there are at most roundEndExact of them, else over roundEndSamples random samples.
     roundEndExact: 2

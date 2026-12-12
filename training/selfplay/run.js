@@ -22,7 +22,7 @@ import { openSync, writeSync, closeSync, mkdirSync, existsSync, readdirSync, wri
 import { loadConfig, ConfigError } from '../../src/server/config.js';
 import { findMode } from '../../src/server/modes.js';
 import { makeRng } from '../../src/shared/rng.js';
-import { createGame, applyAction, getView, startNextRound } from '../../src/shared/rules.js';
+import { createGame, applyAction, getView, startNextRound, legalActions } from '../../src/shared/rules.js';
 import { createHeuristicBot } from '../../src/ai/heuristic.js';
 import { createNeuralAI } from '../../src/ai/neural/neuralAi.js';
 import { contextFor, fromView } from '../../src/ai/neural/position.js';
@@ -40,13 +40,19 @@ const now = () => globalThis.performance.now();
 function makePlayers(job, cfg, settings, spec, rng) {
   if (job.policy === 'warmup') {
     const st = cfg.strategies[settings.selfplay.warmup.strategy];
-    return { neural: null, seats: [0, 1].map(() => createHeuristicBot(st, { rng, opponentModel: st })) };
+    return {
+      neural: null,
+      seats: [0, 1].map(() => createHeuristicBot(st, { rng, opponentModel: st })),
+      warmupEpsilon: settings.selfplay.warmup.epsilon,
+      keep: settings.selfplay.warmup.keep,
+      rng
+    };
   }
   const m = job.model
     ? readModel(basename(job.model), dirname(job.model))
     : (() => { const r = randomModel(spec, settings.network.hidden, makeRng(settings.selfplay.seed)); return parseModel(r.meta, r.buffer); })();
   const ai = createNeuralAI({ model: m, rng, ...settings.selfplay.search, explore: settings.selfplay.explore });
-  return { neural: ai, seats: [ai, ai] };
+  return { neural: ai, seats: [ai, ai], keep: 1 };
 }
 
 /**
@@ -57,9 +63,13 @@ function playGame(rules, ctx, spec, players, gameRng, gameIndex, stats) {
   const records = [];
   let roundStart = 0;
   const x = newInputs(spec);
+  const NONE = { win: NaN, roundDiff: NaN }; // no network (warm-up games)
   const add = (seat, flags, pred, encodeFn) => {
     encodeFn(x);
-    records.push({ cats: x.cats.slice(), dense: x.dense.slice(), outcome: 0, roundDiff: 0, pred, game: gameIndex, ply: records.length, flags, seat });
+    records.push({
+      cats: x.cats.slice(), dense: x.dense.slice(), outcome: 0, roundDiff: 0,
+      pred: pred.win, predDiff: pred.roundDiff, game: gameIndex, ply: records.length, flags, seat
+    });
   };
   for (;;) {
     if (game.phase === 'setup') {
@@ -81,7 +91,16 @@ function playGame(rules, ctx, spec, players, gameRng, gameIndex, stats) {
         action = res.action;
         if (res.explored) explored = true;
       } else {
-        action = players.seats[p].decide(view);
+        // Warm-up: sometimes a random legal move, so that the data also shows bad moves and
+        // what they lead to (the network must rank every move, not only the strategy's ones)
+        const eps = players.warmupEpsilon;
+        if (eps > 0 && players.rng() < eps) {
+          const legal = legalActions(game, p);
+          action = legal[Math.floor(players.rng() * legal.length)];
+          explored = true;
+        } else {
+          action = players.seats[p].decide(view);
+        }
         stats.decisions++;
       }
       applyAction(game, p, action);
@@ -90,13 +109,15 @@ function playGame(rules, ctx, spec, players, gameRng, gameIndex, stats) {
       const flags = explored ? FLAGS.EXPLORED : 0;
       explored = false;
       if (game.phase === 'turn') {
+        // Warm-up: only a share of the positions is kept (positions of a game are much alike)
+        if (players.keep < 1 && players.rng() >= players.keep) continue;
         const after = getView(game, p);
-        const pred = players.neural ? players.neural.valueOfView(after) : NaN;
+        const pred = players.neural ? players.neural.valueOfView(after) : NONE;
         add(p, flags, pred, (out) => encodePosition(fromView(after), out));
       } else if (game.phase === 'roundOver') {
         for (const q of [p, 1 - p]) {
           const v = getView(game, q);
-          const pred = players.neural ? players.neural.valueOfView(v) : NaN;
+          const pred = players.neural ? players.neural.valueOfView(v) : NONE;
           add(q, flags | FLAGS.ROUND_OVER | (q === p ? 0 : FLAGS.TWIN), pred,
             (out) => encodeRoundOver(ctx, game.totals[q], game.totals[1 - q], out));
         }
