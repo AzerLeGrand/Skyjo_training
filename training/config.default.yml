@@ -2,6 +2,7 @@
 # Personal settings go in training/config.yml (not versioned), with only the values that
 # differ from this file (merged key by key; a list replaces the default list).
 # The game rules come from the game mode named below, in the application's config.yml.
+# Full procedure: training/README.md
 
 # ------------------------------------------------------------------ network
 network:
@@ -10,11 +11,11 @@ network:
   hidden: [128, 32]
 
 # ------------------------------------------------------------------ self-play
-# Training games played by Node: node training/selfplay/run.js (see training/README.md)
+# Training games played by Node: training/selfplay/run.js
 selfplay:
   mode: classique          # game mode of config.yml whose rules are played (classic rules only)
   workers: 0               # worker threads, 0 = one per processor thread, minus one
-  games: 2000              # games per run (--games overrides it)
+  games: 2000              # games per run, i.e. per cycle of the training loop (--games overrides it)
   seed: 1                  # base seed: each run derives its own from it and the cycle number
   # Exploration: with probability epsilon, a decision plays one of the topK best moves at
   # random instead of the best one (to discover other ways of playing).
@@ -22,10 +23,59 @@ selfplay:
     epsilon: 0.1
     topK: 3
   # Move evaluation during the training games (same meaning as "ai.neural" in config.yml,
-  # lower values make the games faster).
+  # lower round-end values make the games faster).
   search:
+    objective: roundDiff
+    winWeight: 20
     roundEndExact: 1
     roundEndSamples: 16
-  # Warm-up games (--warmup): both players use this strategy of config.yml, no network needed.
+  # Warm-up games, played once at the start of a run: both players use this strategy of
+  # config.yml, no network needed. The network first learns from them, then plays itself.
   warmup:
     strategy: comptage
+    games: 60000           # 0 = no warm-up (the network starts from random play)
+    # Probability of a random legal move instead of the strategy's move: the network must also
+    # learn what bad moves lead to, since it will compare every possible move.
+    epsilon: 0.15
+    # Share of the positions recorded (the positions of a game are much alike: more games with
+    # fewer positions each teach more for the same memory).
+    keep: 0.25
+
+# ------------------------------------------------------------------ learning
+# training/python/train.py
+training:
+  run: pito                # run name: everything goes into training/runs/<run>/
+  device: auto             # auto (graphics card if PyTorch sees one) | cuda | cpu
+  seed: 1
+  batchSize: 4096
+  learningRate: 0.001
+  weightDecay: 0.00001
+  epochs: 2                # passes over the training window per cycle
+  # Learning target of a position: TD(lambda) mix of the network's value of the next position
+  # and of the real result, of the game for "win", of the round for "round points"
+  # (1 = real result only, 0 = next position only).
+  lambda: 0.7
+  # Weights of the two outputs in the loss: chances of winning the game, round points
+  winWeight: 1
+  roundDiffWeight: 1
+  roundDiffScale: 20       # round points are divided by this for the network
+  window: 4                # most recent cycles of self-play data used for learning
+  warmup:
+    epochs: 4              # passes over the warm-up data before the first cycle
+    # The warm-up data stays in the window during the first cycles only: in the first test,
+    # Pito went from 46 % to 80 % against Facile once it learned from its own games alone.
+    keepCycles: 3
+  cycles: 0                # cycles to run (0 = until stopped with Ctrl+C; a run resumes where it stopped)
+
+# ------------------------------------------------------------------ evaluation
+# training/selfplay/evaluate.js, run by the loop after the self-play of a cycle
+evaluation:
+  seed: 7
+  quick:                   # cheap measure, often
+    opponent: facile       # AI level of config.yml
+    games: 200
+    every: 1               # every N cycles (0 = never)
+  full:                    # the real target, rarely (Monte-Carlo levels are slow)
+    opponent: expert
+    games: 160
+    every: 10

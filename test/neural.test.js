@@ -25,7 +25,7 @@ const rules = cfg.rules;
 const spec = encoderSpec(rules);
 const rand = randomModel(spec, [64, 16], makeRng(5));
 const model = parseModel(rand.meta, rand.buffer);
-const searchOpts = { roundEndSamples: 16, roundEndExact: 2 };
+const searchOpts = { roundEndSamples: 16, roundEndExact: 2, objective: 'roundDiff', winWeight: 0 };
 
 /** Copy of a game (the rng function is shared). */
 function cloneGame(g) {
@@ -78,14 +78,16 @@ function simulate(game, p, action) {
 }
 
 test('encoder spec: sizes for the classic rules', () => {
-  assert.equal(spec.features, 2 * 12 + 3);
-  assert.equal(spec.inputSize, 2 * 12 * 17 + 16 + 3 + 2 + spec.dense.length);
+  assert.equal(spec.features, 2 * 4 + 3);
+  // 969 column types: multisets of 3 codes among 17 (hidden, removed, 15 values)
+  assert.equal(spec.groups[0].size, 969);
+  assert.equal(spec.inputSize, 2 * 969 + 16 + 3 + 2 + spec.dense.length);
   assert.equal(unsupportedReason(rules), null);
   const inverted = cfg.modes.list.find(m => m.rules.goal === 'highest');
   if (inverted) assert.ok(unsupportedReason(inverted.rules));
 });
 
-test('canonical encoding: swapping columns or cards of a column changes nothing', () => {
+test('encoding: swapping columns or cards of a column changes nothing for the network', () => {
   const rng = makeRng(3);
   const g = createGame(rules, rng);
   const bot = createHeuristicBot(cfg.strategies.recommandee, { rng });
@@ -93,10 +95,10 @@ test('canonical encoding: swapping columns or cards of a column changes nothing'
   for (let t = 0; t < 8; t++) applyAction(g, g.current, bot.decide(getView(g, g.current)));
   while (g.step !== 'choose') applyAction(g, g.current, bot.decide(getView(g, g.current)));
   const view = getView(g, 0);
-  const a = enc(fromView(view));
+  const input = (v) => Array.from(denseInput(model, encodePosition(fromView(v), newInputs(spec))));
   const perm = (b) => [9, 10, 11, 0, 1, 2, 5, 3, 4, 6, 8, 7].map(i => b[i]); // columns 3,0,1,2, cards moved inside columns
   const v2 = { ...view, boards: view.boards.map(perm) };
-  assertSameInputs(a, enc(fromView(v2)), 'permuted boards');
+  assert.deepEqual(input(view), input(v2));
 });
 
 test('network: sparse computation equals the plain dense one', () => {
@@ -174,8 +176,12 @@ test('neural AI plays complete legal games, reproducibly', () => {
 
 test('round end: every combination and many samples agree', () => {
   const rng = makeRng(99);
-  const exact = createSearch(model, { rng, roundEndSamples: 1, roundEndExact: 2 });
-  const sampled = createSearch(model, { rng, roundEndSamples: 3000, roundEndExact: 0 });
+  // Win probabilities (tolerance 0.03) and round points (tolerance 0.6 point)
+  const pairs = [['win', 0.03], ['roundDiff', 0.6]].map(([objective, tol]) => ({
+    tol,
+    exact: createSearch(model, { rng, roundEndSamples: 1, roundEndExact: 2, objective }),
+    sampled: createSearch(model, { rng, roundEndSamples: 3000, roundEndExact: 0, objective })
+  }));
   let checked = 0;
   for (let gi = 0; gi < 40 && checked < 3; gi++) {
     const game = createGame(rules, rng);
@@ -186,10 +192,12 @@ test('round end: every combination and many samples agree', () => {
       const v = getView(game, p);
       const hidden = v.boards[p].filter(s => !s.up && !s.gone).length;
       if (v.closer === 1 - p && v.step === 'drawn' && hidden >= 1 && hidden <= 2) {
-        const a = exact.evaluate(v).candidates, b = sampled.evaluate(v).candidates;
-        for (const c of a) {
-          const d = b.find(x => x.action.type === c.action.type && x.action.pos === c.action.pos);
-          assert.ok(Math.abs(c.value - d.value) < 0.03, `${c.value} vs ${d.value}`);
+        for (const { tol, exact, sampled } of pairs) {
+          const a = exact.evaluate(v).candidates, b = sampled.evaluate(v).candidates;
+          for (const c of a) {
+            const d = b.find(x => x.action.type === c.action.type && x.action.pos === c.action.pos);
+            assert.ok(Math.abs(c.value - d.value) < tol, `${c.value} vs ${d.value}`);
+          }
         }
         checked++;
         break;

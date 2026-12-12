@@ -6,6 +6,7 @@ import { ConfigError } from '../shared/rulesConfig.js';
 import { createHeuristicBot } from './heuristic.js';
 import { createMonteCarloAI, validateMonteCarlo } from './montecarlo.js';
 import { createNeuralAI } from './neural/neuralAi.js';
+import { OBJECTIVES } from './neural/search.js';
 import { getModel, MODEL_ID } from './neural/models.js';
 
 export const LEVEL_TYPES = ['heuristic', 'montecarlo', 'neural'];
@@ -26,11 +27,13 @@ const MC_KEYS = ['rolloutSelf', 'rolloutOpponent', 'objective', 'gameAwareWeight
 
 /** Settings of a neural level, and the "ai.neural" settings a level can override. */
 const NEURAL_LEVEL_KEYS = new Set(['id', 'label', 'menu', 'type', 'model']);
-const NEURAL_KEYS = ['roundEndSamples', 'roundEndExact'];
+const NEURAL_KEYS = ['objective', 'winWeight', 'roundEndSamples', 'roundEndExact'];
 
 /** Validate neural search settings (shared section or merged level settings). */
 function validateNeural(n, path) {
   if (!n || typeof n !== 'object') throw new ConfigError(`Invalid config "${path}": expected an object`);
+  if (!OBJECTIVES.includes(n.objective)) throw new ConfigError(`Invalid config "${path}.objective": expected one of ${OBJECTIVES.join(', ')}`);
+  if (!(typeof n.winWeight === 'number' && n.winWeight >= 0)) throw new ConfigError(`Invalid config "${path}.winWeight": expected a number >= 0`);
   if (!posInt(n.roundEndSamples)) throw new ConfigError(`Invalid config "${path}.roundEndSamples": expected an integer >= 1`);
   if (!(Number.isInteger(n.roundEndExact) && n.roundEndExact >= 0)) {
     throw new ConfigError(`Invalid config "${path}.roundEndExact": expected an integer >= 0`);

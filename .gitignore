@@ -6,3 +6,4 @@ backups/
 training/config.yml
 training/runs/
 __pycache__/
+.venv/

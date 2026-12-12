@@ -28,13 +28,29 @@ import { forward, checkEncoder, preActivation, preActivationDelta, deltaCost, fr
  * @param {() => number} opts.rng - for the random samples of the round end.
  * @param {number} opts.roundEndSamples - samples when many face-down cards are left at the round end.
  * @param {number} opts.roundEndExact - up to this many face-down cards, every combination is scored.
+ * @param {string} [opts.objective] - what the AI maximizes (OBJECTIVES), default roundDiff.
+ * @param {number} [opts.winWeight] - weight of the game in the mixed objective, in round points.
  * @param {boolean} [opts.incremental] - false: always compute the first layer from scratch (tests).
  */
 const MAX_DELTAS = 200;
 
+/**
+ * What the AI maximizes:
+ *   win       probability of winning the game (network "win" output)
+ *   roundDiff round points, opponent's score - mine (network "roundDiff" output)
+ *   mixed     roundDiff + winWeight * (2 * win - 1): round points, plus up to winWeight points
+ *             for the game (closing to win the game, avoiding a round that loses it...)
+ */
+export const OBJECTIVES = ['win', 'roundDiff', 'mixed'];
+
 export function createSearch(model, opts) {
   const { rng, roundEndSamples, roundEndExact } = opts;
   const incremental = opts.incremental !== false;
+  const objective = opts.objective || 'roundDiff';
+  const winWeight = opts.winWeight ?? 0;
+  if (!OBJECTIVES.includes(objective)) throw new TypeError('createSearch: objective must be one of ' + OBJECTIVES.join(', '));
+  /** Value of a move from a win probability and round points (see OBJECTIVES). */
+  const valueOf = (win, diff) => objective === 'win' ? win : objective === 'roundDiff' ? diff : diff + winWeight * (2 * win - 1);
   if (typeof rng !== 'function') throw new TypeError('createSearch: rng required');
   if (!(Number.isInteger(roundEndSamples) && roundEndSamples >= 1)) throw new TypeError('createSearch: roundEndSamples must be an integer >= 1');
   if (!(Number.isInteger(roundEndExact) && roundEndExact >= 0)) throw new TypeError('createSearch: roundEndExact must be an integer >= 0');
@@ -60,14 +76,14 @@ export function createSearch(model, opts) {
   }
 
   /**
-   * Network value of my afterstate. Consecutive positions of the search differ in a few inputs:
+   * Network outputs for my afterstate. Consecutive positions of the search differ in a few inputs:
    * the first layer is then updated from the previous one instead of recomputed (exactly the
    * same result up to rounding; a full computation every MAX_DELTAS updates bounds the drift).
    */
-  function netWin(p) {
+  function netOutputs(p) {
     evals++;
     encodePosition(p, cur);
-    const full = cur.cats.length * 2; // about the cost of a full first layer, in rows
+    const full = cur.cats.length + cur.dense.length; // cost of a full first layer, in rows (at most)
     if (incremental && havePrev && deltas < MAX_DELTAS && deltaCost(prev, cur) < full) {
       preActivationDelta(model, pre, prev, cur);
       deltas++;
@@ -77,7 +93,13 @@ export function createSearch(model, opts) {
       deltas = 0;
     }
     const t = prev; prev = cur; cur = t;
-    return fromPreActivation(model, pre).win;
+    return fromPreActivation(model, pre);
+  }
+
+  /** Value of my afterstate for the objective. */
+  function netValue(p) {
+    const o = netOutputs(p);
+    return valueOf(o.win, o.roundDiff);
   }
 
   /** Network value of the totals between two rounds (cached). */
@@ -127,11 +149,13 @@ export function createSearch(model, opts) {
         scores[c] = cp.rounding === 'up' ? Math.ceil(v) : Math.floor(v);
       }
     }
+    const diff = scores[1] - scores[0];
+    if (objective === 'roundDiff') return diff;
     const t0 = p.totals[0] + scores[0], t1 = p.totals[1] + scores[1];
-    if (Math.max(t0, t1) >= rules.endScore || p.round >= rules.guards.maxRounds) {
-      return t0 < t1 ? 1 : t0 === t1 ? 0.5 : 0;
-    }
-    return roundOverWin(ctx, t0, t1);
+    let win;
+    if (Math.max(t0, t1) >= rules.endScore || p.round >= rules.guards.maxRounds) win = t0 < t1 ? 1 : t0 === t1 ? 0.5 : 0;
+    else win = roundOverWin(ctx, t0, t1);
+    return valueOf(win, diff);
   }
 
   /** Expected win value when my turn ended the round. */
@@ -182,7 +206,7 @@ export function createSearch(model, opts) {
   /** Value of my position p (mutated) once my move is played. */
   function afterValue(p) {
     if (endMyTurn(p)) return roundEndValue(p);
-    return netWin(p);
+    return netValue(p);
   }
 
   /** Average of fn(k) over the value k of an unseen card. */
@@ -272,16 +296,18 @@ export function createSearch(model, opts) {
   }
 
   /**
-   * Network value of the position of a view right after its player's turn (opponent to move),
-   * or of the totals when the round is over. Used to record the training data.
+   * Network outputs { win, roundDiff } for the position of a view right after its player's turn
+   * (opponent to move), or for the totals when the round is over (roundDiff: 0). Used to record
+   * the training data.
    */
   function valueOfView(view) {
     prepare(view.rules);
     if (view.phase === 'roundOver') {
       const me = view.you;
-      return roundOverWin(contextFor(view.rules), view.totals[me], view.totals[1 - me]);
+      return { win: roundOverWin(contextFor(view.rules), view.totals[me], view.totals[1 - me]), roundDiff: 0 };
     }
-    return netWin(fromView(view));
+    const o = netOutputs(fromView(view));
+    return { win: o.win, roundDiff: o.roundDiff };
   }
 
   return { evaluate, valueOfView };
